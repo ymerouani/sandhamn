@@ -1169,8 +1169,9 @@ export async function createLayers({ island, data }) {
   // inside the fit rect (80 % of the counted strip = the 20 % margin): never
   // below 120 m so a lone building shows whole, never past the 2600 m island
   // view. floor = min span (m).
-  const NX = -0.0453, NY = 0, MX = 0.4267, MY = 0.6512;   // free-area centre; 80 % of the counted strip's half-extents
+  const FREE = { NX: -0.0453, NY: 0, MX: 0.4267, MY: 0.6512 };   // free-area centre; 80 % of the counted strip's half-extents
   function frameBox(bb, floor) {
+    const { NX, NY, MX, MY } = globalThis.__frameRect?.() || FREE;   // ui.js: folded menu, phone
     const K = Math.tan((camera.fov * Math.PI) / 360);     // vertical half-angle tan
     const A = camera.aspect || 1.6;
     const st = controls.state();
@@ -1248,7 +1249,13 @@ export async function createLayers({ island, data }) {
     showOutline(on) { OUTLINE.line.visible = !!on; },
     focus(itemId) {
       const bb = bboxFor(itemId);
-      if (bb) frameBox(bb, 18);                           // fills ~half the view
+      if (!bb) return;
+      // like frame(): a route that runs out to the mainland must not drag the
+      // camera over open sea, so the box is cut to the island and a margin
+      const IB = OUTLINE.bbox, P = 240;
+      const cut = { ...bb, x0: Math.max(bb.x0, IB.x0 - P), x1: Math.min(bb.x1, IB.x1 + P), z0: Math.max(bb.z0, IB.z0 - P), z1: Math.min(bb.z1, IB.z1 + P) };
+      const wide = Math.hypot(cut.x1 - cut.x0, cut.z1 - cut.z0) > 1200 && VILLAGE;     // a route: show the harbour it serves
+      frameBox(wide || !(cut.x1 >= cut.x0 && cut.z1 >= cut.z0) ? (VILLAGE || bb) : cut, 18);
     },
     frame(id) {                                           // on show: frame the layer's shapes
       const L = layers.get(id);

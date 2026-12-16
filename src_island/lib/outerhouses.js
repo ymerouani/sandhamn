@@ -134,6 +134,7 @@ export async function outerHouses(terrain, mat, colour = false) {
   group.name = 'outer-houses';
   let tris = 0, meshes = 0;
   for (const k of ['wall', 'trim', 'roof', 'stone', 'glass']) {
+    if (globalThis.__lite && k === 'trim') continue;        // PHONES: see index.html
     let n = 0;
     for (const hm of homes) if (hm.parts[k]) n += hm.parts[k].attributes.position.count;
     if (!n) continue;

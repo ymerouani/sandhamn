@@ -986,7 +986,7 @@ function dSegE(x, z, x0, z0, x1, z1) {
   return [L, ox, oz];
 }
 
-async function makePads(hi, seaPush, watIn) {
+async function makePads(hi, seaPush, watIn, wantWalls = true) {
   const grid = new Map();
   let buildings = null, lines = null;
   try { buildings = await (await fetch('assets/buildings.json', { cache: 'no-store' })).json(); }
@@ -1388,17 +1388,17 @@ async function makePads(hi, seaPush, watIn) {
     }
     return out;
   }
-  const walls = list.length ? wallRuns() : [];
+  const walls = wantWalls && list.length ? wallRuns() : [];
   return { n: list.length, at, surface, walls };
 }
 
 // ---------------------------------------------------------------- api ----
 export const EXAGGERATION = EX;
 
-export async function createTerrain({ quality = 'high', seaCover = undefined } = {}) {
+export async function createTerrain({ quality = 'high', seaCover = undefined, baked = null } = {}) {
   const t0 = performance.now();
   const [{ inner: hi, outer: ho }, pack, splatIn, tintIn, splatOut, tintOut, watIn, watOut] = await Promise.all([
-    loadHeights(), loadMaterialPack(),
+    loadHeights(), baked ? null : loadMaterialPack(),       // baked: the page paints the ground itself
     decodeRGBA('assets/splat_inner.png'), decodeRGBA('assets/tint_inner.webp'),
     decodeRGBA('assets/splat_outer.png'), decodeRGBA('assets/tint_outer.webp'),
     decodeRGBA('assets/water_inner.png'), decodeRGBA('assets/water_outer.png'),
@@ -1427,7 +1427,7 @@ export async function createTerrain({ quality = 'high', seaCover = undefined } =
       OUTER.x0 + ((i + 0.5) * (OUTER.x1 - OUTER.x0)) / splatOut.width,
       OUTER.z0 + ((j + 0.5) * (OUTER.z1 - OUTER.z0)) / splatOut.height) > 0.02);
   // building pads (GREY.md A): meshes and height() read the same padAt()
-  const pads = await makePads(hi, seaPush, watIn);
+  const pads = await makePads(hi, seaPush, watIn, !baked);   // baked: no walls to lay
   // the sea bed under the page's opaque sea plane is never a pixel, so it is
   // cut from every grid (hiddenCull). 0.5 m of clearance under that plane,
   // and the water mask sinks sea cells 2-6 m: the cut never touches a shore
@@ -1435,8 +1435,8 @@ export async function createTerrain({ quality = 'high', seaCover = undefined } =
   const hideUnder = seaCover === undefined ? undefined : seaCover - 0.5;
   const texIn = { splat: dataTex(splatIn, false), tint: dataTex(tintIn, true) };
   const texOut = { splat: dataTex(splatOut, false), tint: dataTex(tintOut, true) };
-  const matIn = groundMaterial({ pack, splat: texIn.splat, tint: texIn.tint }, [-HALF, -HALF, 1024, 1024], 0.25);
-  const matOut = groundMaterial({ pack, splat: texOut.splat, tint: texOut.tint }, [OUTER.x0, OUTER.z0, OUTER.x1 - OUTER.x0, OUTER.z1 - OUTER.z0], 0.45);
+  const matIn = baked ? new THREE.MeshStandardMaterial() : groundMaterial({ pack, splat: texIn.splat, tint: texIn.tint }, [-HALF, -HALF, 1024, 1024], 0.25);
+  const matOut = baked ? new THREE.MeshStandardMaterial() : groundMaterial({ pack, splat: texOut.splat, tint: texOut.tint }, [OUTER.x0, OUTER.z0, OUTER.x1 - OUTER.x0, OUTER.z1 - OUTER.z0], 0.45);
 
   const group = new THREE.Group();
   group.name = 'terrain';
@@ -1450,13 +1450,14 @@ export async function createTerrain({ quality = 'high', seaCover = undefined } =
       const x0 = -HALF + cx * CHUNK, z0 = -HALF + cz * CHUNK;
       const meshes = steps.map((s, lvl) => {
         if (s === 1 && quality === 'low') return null;
-        const g = gridGeometry(nodes(x0, x0 + CHUNK, s), nodes(z0, z0 + CHUNK, s), (x, z) => { const sp = seaPush(x, z); return pads.at(x, z, sp < 0 ? sp : innerAt(hi, x | 0, z | 0)); }, true, hideUnder);
+        const g = baked ? baked.inner[cz * 4 + cx][lvl] : gridGeometry(nodes(x0, x0 + CHUNK, s), nodes(z0, z0 + CHUNK, s), (x, z) => { const sp = seaPush(x, z); return pads.at(x, z, sp < 0 ? sp : innerAt(hi, x | 0, z | 0)); }, true, hideUnder);
         stats.innerTris[lvl] += g.index.count / 3;   // quads that survive the cut
         stats.verts += g.attributes.position.count;
         stats.hidden += g.userData.hiddenTris || 0;
         stats.bad += g.userData.bad || 0;
         const m = new THREE.Mesh(g, matIn);
         m.userData.band = false;
+        m.userData.slot = ['i', cz * 4 + cx, lvl];
         m.castShadow = true;
         m.receiveShadow = true;
         m.visible = lvl === 1; // until the first update()
@@ -1478,13 +1479,14 @@ export async function createTerrain({ quality = 'high', seaCover = undefined } =
   ];
   for (const d of bandDefs) {
     const meshes = [8, 16].map((s, lvl) => {
-      const g = gridGeometry(nodes(d.r[0], d.r[1], s), nodes(d.r[2], d.r[3], s), (x, z) => { const sp = seaPush(x, z); return pads.at(x, z, sp < 0 ? sp : bandY(hi, ho, x, z)); }, false, hideUnder);
+      const g = baked ? baked.outer[bandDefs.indexOf(d)][lvl] : gridGeometry(nodes(d.r[0], d.r[1], s), nodes(d.r[2], d.r[3], s), (x, z) => { const sp = seaPush(x, z); return pads.at(x, z, sp < 0 ? sp : bandY(hi, ho, x, z)); }, false, hideUnder);
       stats.outerTris[lvl] += g.index.count / 3;     // quads that survive the cut
       stats.verts += g.attributes.position.count;
       stats.hidden += g.userData.hiddenTris || 0;
       stats.bad += g.userData.bad || 0;
       const m = new THREE.Mesh(g, matOut);
       m.userData.band = true;
+      m.userData.slot = ['o', bandDefs.indexOf(d), lvl];
       m.receiveShadow = true;
       m.visible = lvl === 0;
       group.add(m);
@@ -1544,7 +1546,7 @@ export async function createTerrain({ quality = 'high', seaCover = undefined } =
     for (const m of group.children) m.geometry.dispose();
     matIn.dispose(); matOut.dispose();
     for (const t of [texIn.splat, texIn.tint, texOut.splat, texOut.tint,
-      pack.alb, pack.nrm, pack.arm]) t.dispose();
+      pack?.alb, pack?.nrm, pack?.arm]) t?.dispose();
   }
 
   console.log(`[terrain] inner ${stats.innerTris.map((t) => (t / 1e6).toFixed(2) + 'M').join('/')} tris ` +

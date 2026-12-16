@@ -650,6 +650,7 @@ export async function createStructures({ terrain, quality = 'high', heroSkip = n
     for (const rec of list) for (const k in rec.parts) keys[k] = 1;
     const made = [];
     for (const k in keys) {
+      if (globalThis.__lite && k === 'trim') continue;      // PHONES: thin frames are invisible at this size
       let n = 0;
       for (const rec of list) if (rec.parts[k]) n += rec.parts[k].attributes.position.count;
       const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3);
@@ -660,6 +661,7 @@ export async function createStructures({ terrain, quality = 'high', heroSkip = n
         pos.set(g.attributes.position.array, o * 3);
         nor.set(g.attributes.normal.array, o * 3);
         col.set(g.attributes.color.array, o * 3);
+        if (globalThis.__lite) { rec.parts[k] = null; g.dispose(); }
         o += g.attributes.position.count;
       }
       const geo = new THREE.BufferGeometry();

@@ -2,7 +2,7 @@
 <html lang="sv">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="icon" href="data:,">
 <title>Sandhamns kontextlager</title>
 <link rel="stylesheet" href="./style.css">
@@ -21,18 +21,6 @@
      later, behind the terrain and the hero parse. modulepreload fetches and
      compiles only — evaluation still happens at the import() — so behaviour
      and warnings are unchanged. -->
-<link rel="modulepreload" href="./src_island/lib/houses.js">
-<link rel="modulepreload" href="./src_island/lib/jetty.js">
-<link rel="modulepreload" href="./src_island/lib/util.js">
-<link rel="modulepreload" href="./src_island/lib/shore.js">
-<link rel="modulepreload" href="./src_island/lib/props.js">
-<link rel="modulepreload" href="./src_island/lib/boats.js">
-<link rel="modulepreload" href="./lab_in/homes.js">
-<link rel="modulepreload" href="./lab_in/landmarks.js">
-<link rel="modulepreload" href="./lab_in/hotel.js">
-<link rel="modulepreload" href="./lab_in/harbour.js">
-<link rel="modulepreload" href="./node_modules/three/examples/jsm/loaders/GLTFLoader.js">
-<link rel="modulepreload" href="./node_modules/three/examples/jsm/modifiers/SimplifyModifier.js">
 <script>
 // TASK_SPEED: the heavy downloads start while this page is still parsing, so
 // they land during the module load and the terrain build instead of gating
@@ -43,8 +31,18 @@
 // pages never define __dl). A failed prefetch resolves to null; every
 // consumer treats null exactly like a failed fetch did. trees=0 (the
 // automatic test) skips the tree bins, which that page never reads.
+// the finished island is loaded as one file when the browser can unpack it
+window.__baked = (() => {
+  const q = new URLSearchParams(location.search);
+  return q.get('baked') !== '0' && !q.has('bake') && q.get('look') !== 'grey' && typeof DecompressionStream === 'function';
+})();
+// the code that builds the island live: only needed when it is not loaded whole
+if (!window.__baked) for (const h of [
+  './src_island/lib/houses.js', './src_island/lib/jetty.js', './src_island/lib/util.js', './src_island/lib/shore.js', './src_island/lib/props.js', './src_island/lib/boats.js', './lab_in/homes.js', './lab_in/landmarks.js', './lab_in/hotel.js', './lab_in/harbour.js', './node_modules/three/examples/jsm/loaders/GLTFLoader.js', './node_modules/three/examples/jsm/modifiers/SimplifyModifier.js']) {
+  const l = document.createElement('link'); l.rel = 'modulepreload'; l.href = h; document.head.appendChild(l);
+}
 window.__dl = (() => {
-  const files = [
+  const files = window.__baked ? [] : [
     'assets/models/hero/hotell.glb', 'assets/models/hero/tullhus.glb', 'assets/models/hero/ferry.glb',
     'assets/models/dalaro.glb', 'assets/houses_outer.json', 'assets/roofs.json',
     'models/yacht.glb', 'models/daycruiser.glb', 'models/openboat.glb', 'models/rib.glb',
@@ -55,7 +53,13 @@ window.__dl = (() => {
     'assets/buildings.json', 'assets/lines.json', 'assets/boats.json',
     'assets/QUAYS_TRUE.json', 'assets/water_inner.png',
   ];
-  if (new URLSearchParams(location.search).get('trees') !== '0') files.push('assets/trees_outer.bin', 'assets/trees_inner.bin');
+  if (window.__baked) {
+    files.push('assets/baked.bin');
+    for (const f of ['splat_inner.png', 'tint_inner.webp', 'splat_outer.png', 'tint_outer.webp', 'water_inner.png', 'water_outer.png', 'height_inner.png', 'height_outer.png']) {
+      const l = document.createElement('link'); l.rel = 'preload'; l.as = 'fetch'; l.crossOrigin = 'anonymous'; l.href = 'assets/' + f; document.head.appendChild(l);
+    }
+  }
+  else if (new URLSearchParams(location.search).get('trees') !== '0') files.push('assets/trees_outer.bin', 'assets/trees_inner.bin');
   const dl = {};
   for (const rel of files) {
     const abs = new URL(rel, location.href).href;
@@ -80,7 +84,7 @@ window.__dl = (() => {
 @keyframes boot-zoom{from{transform:scale(1)}to{transform:scale(1.2)}}
 #boot-shade{position:absolute;inset:0;background:linear-gradient(to top,rgba(6,22,26,.92) 0,rgba(6,22,26,.66) 22%,rgba(6,22,26,0) 52%),linear-gradient(to right,rgba(6,22,26,.45),rgba(6,22,26,0) 55%)}
 #boot-text{position:absolute;left:clamp(24px,6vw,110px);right:24px;bottom:clamp(28px,8vh,100px);max-width:520px;text-shadow:0 1px 12px rgba(0,0,0,.45)}
-#boot-over{font-size:12px;font-weight:600;letter-spacing:.32em;text-transform:uppercase;opacity:.82}
+#boot-over{font-size:13px;font-weight:600;letter-spacing:.32em;text-transform:uppercase;opacity:.82}
 #boot h1{margin:2px 0 18px;font:400 clamp(52px,8vw,104px)/1 "Sitka Display","Iowan Old Style","Palatino Linotype",Georgia,serif;letter-spacing:.005em}
 #boot-line{height:3px;border-radius:2px;background:rgba(255,255,255,.24);overflow:hidden}
 #boot-bar{height:100%;background:#fff;transform-origin:0 50%;transform:scaleX(0);will-change:transform}
@@ -95,11 +99,37 @@ window.__dl = (() => {
     <div id="boot-over">Stockholms skärgård</div>
     <h1>Sandhamn</h1>
     <div id="boot-line"><div id="boot-bar"></div></div>
-    <div id="boot-row"><span id="boot-step">Marken formas</span><span id="boot-time">cirka 20 s kvar</span></div>
+    <div id="boot-row"><span id="boot-step">Marken formas</span><span id="boot-time">cirka 8 s kvar</span></div>
     <p>Slå på ett lager och klicka på det som lyser. Håll fliken öppen medan ön byggs.</p>
   </div>
 </div>
 <script>
+// PHONES AND TABLETS get a lighter island (they close a tab that uses too much
+// memory): no thin house trim, coarser near ground, smaller shadows, and the
+// processor's copy of the shapes is freed once the graphics chip has them.
+// ?lite=1 or ?lite=0 forces it either way.
+window.__lite = (() => {
+  const q = new URLSearchParams(location.search).get('lite');
+  if (q === '1' || q === '0') return q === '1';
+  return /iPhone|iPod|iPad|Android/i.test(navigator.userAgent) || matchMedia('(pointer: coarse)').matches;
+})();
+// NEVER A SILENT DEAD SCREEN: say so if the island does not appear, or if the
+// phone drops the 3D picture
+(() => {
+  const stuck = () => {
+    const step = document.getElementById('boot-step'), time = document.getElementById('boot-time');
+    if (!step || window.__ready) return;
+    step.innerHTML = 'Kartan kunde inte visas. <a href="" style="color:#fff">Ladda om sidan</a>. Hjälper det inte: prova en dator.';
+    if (time) time.textContent = '';
+  };
+  setTimeout(stuck, 75000);
+  addEventListener('error', () => setTimeout(stuck, 12000));
+  addEventListener('unhandledrejection', () => setTimeout(stuck, 12000));
+  document.addEventListener('webglcontextlost', () => {
+    if (document.getElementById('lost')) return;
+    document.body.insertAdjacentHTML('beforeend', '<div id="lost" role="alert" style="position:fixed;inset:0;z-index:2000;display:flex;align-items:center;justify-content:center;background:rgba(6,22,26,.82);color:#fff;font:17px/1.5 system-ui,sans-serif;text-align:center;padding:24px"><div>3D-kartan avbröts.<br><br><button onclick="location.reload()" style="font:600 16px system-ui,sans-serif;padding:12px 22px;border-radius:24px;border:0">Ladda om</button></div></div>');
+  }, true);
+})();
 // a pause that lets the screen repaint and is not slowed in a hidden tab
 window.__yield = () => new Promise((res) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); res(); }; c.port2.postMessage(0); });
 window.__boot = (() => {
@@ -109,7 +139,7 @@ window.__boot = (() => {
   // the picture fades in once it has arrived (never a half-painted one)
   const img = new Image(); img.onload = img.onerror = () => $('boot-pic')?.classList.add('on'); img.src = './assets/boot.webp';
   let saved = 0; try { saved = +localStorage.getItem('bootSeconds') || 0; } catch { /* private mode */ }
-  let total = saved || 20, i = 0;
+  let total = saved || 8, i = 0;
   const passed = () => (performance.now() - t0) / 1000;
   function move() {
     const bar = $('boot-bar'); if (!bar) return;

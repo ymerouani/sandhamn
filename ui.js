@@ -133,20 +133,55 @@ function factHTML(item) {
 /* ------------------------------------------------------------------- DOM -- */
 document.body.insertAdjacentHTML('beforeend', `
 <aside id="left" class="paper">
-  <h1>${t('layersTitle')}</h1>
+  <div class="mhead"><h1>${t('layersTitle')}</h1>
+    <button id="menuclose" data-act="menu" title="Dölj menyn" aria-label="Dölj menyn"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path class="d" d="M12.5 4.5L7 10l5.5 5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path class="m" d="M5 5l10 10M15 5L5 15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
   <p id="hint">${t('hintStart')}</p>
   <div id="rows"></div>
 </aside>
+<button id="menubtn" class="corner" data-act="menu" aria-label="${t('layersTitle')}"><svg viewBox="0 0 20 20" width="22" height="22" aria-hidden="true"><path d="M10 3l7.5 3.8L10 10.600 2.500 6.800zM3 10.500l7 3.500 7-3.500M3 14l7 3.500 7-3.500" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="mt">${t('layersTitle')}</span><span id="badge" hidden></span></button>
 <div id="right"></div>
 <div id="card" class="paper" data-card></div>
 <div id="lbl"></div>
 <button id="aiopen" class="corner" data-act="ai">${t('aiBtn')}</button>
+<button id="home" class="corner" data-act="home">${t('homeBtn')}</button>
 <div class="dlg" id="ai"></div>
 <div class="dlg" id="sourcesdlg"></div>
 `);
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+
+/* ---------- folding menu; on phones also the bottom sheet ---------- */
+const phone = () => matchMedia('(max-width: 700px), (max-height: 500px) and (pointer: coarse)').matches;
+const menu = (open) => {
+  document.body.classList.toggle('menu-closed', !open);
+  if (open) document.body.classList.remove('sheet-open');
+};
+if (phone()) menu(false);                       // the map first; the list is one tap away
+// where lit places should land: the part of the screen no panel covers
+window.__frameRect = () => {
+  const W = innerWidth, H = innerHeight;
+  if (phone() && H <= 500) return { NX: 0.45, NY: 0, MX: 0.42, MY: 0.6 };       // sideways: the map is to the right
+  if (phone()) return { NX: 0, NY: 190 / H, MX: 0.8, MY: (0.8 * (H - 190)) / H };
+  if (!document.body.classList.contains('menu-closed')) return null;       // as before
+  return { NX: -370 / W, NY: 0, MX: (0.8 * (W - 370)) / W, MY: 0.6512 };
+};
+// phone: a tap on the low strip opens it, a tap on its heading folds it again
+$('#right').addEventListener('click', (e) => {
+  if (!phone() || e.target.closest('button, a, input')) return;
+  const open = document.body.classList.contains('sheet-open');
+  if (!open) { e.stopPropagation(); document.body.classList.add('sheet-open'); return; }
+  if (e.target.closest('.head')) document.body.classList.remove('sheet-open');
+  else if (e.target.closest('.fact')) document.body.classList.remove('sheet-open');   // show the place it flies to
+}, true);
+addEventListener('pointerdown', (e) => {       // a touch on the map puts menu and sheet away
+  if (phone() && e.target.tagName === 'CANVAS') { menu(false); document.body.classList.remove('sheet-open'); }
+});
+function marks() {                              // layer count on the icon, sheet state
+  const b = $('#badge'); b.textContent = vis.length; b.hidden = !vis.length;
+  document.body.classList.toggle('has-panel', vis.length > 0);
+  if (!vis.length) document.body.classList.remove('sheet-open');
+}
 
 /* ---------- left: layer rows ---------- */
 $('#rows').innerHTML = data.layers.map((l, i) => `
@@ -232,8 +267,9 @@ function panelHTML(l) {
 
 function renderRight() {
   const host = $('#right');
-  host.innerHTML = vis.map((id) => panelHTML(data.layers.find((l) => l.id === id))).join('');
-  bindPanel();
+  const order = phone() ? [...vis].reverse() : vis;   // phone: newest on top
+  host.innerHTML = order.map((id) => panelHTML(data.layers.find((l) => l.id === id))).join('');
+  bindPanel(); host.scrollTop = 0; marks();
 }
 function updateYear() {
   for (const p of $$('#right .time')) {
@@ -328,7 +364,7 @@ function dlg(id, html) {
   d.classList.add('open');
 }
 const closeDlg = (id) => $('#' + id).classList.remove('open');
-const anyDlg = () => ['ai', 'sourcesdlg'].find((i) => $('#' + i).classList.contains('open'));
+const anyDlg = () => ['sourcesdlg', 'ai'].find((i) => $('#' + i).classList.contains('open'));
 
 /* ----- Made with AI + All sources ----- */
 function openAI() {
@@ -358,11 +394,15 @@ function openSources() {
 
 /* ---------- global clicks ---------- */
 document.addEventListener('click', (e) => {
-  const row = e.target.closest('[data-layer]');
-  if (row) { toggleLayer(row.dataset.layer); return; }
+  // only the list's rows: the fact card also carries data-layer, and a click
+  // inside it used to switch its layer off
+  const row = e.target.closest('.row[data-layer]');
+  if (row) { toggleLayer(row.dataset.layer); if (phone()) menu(false); return; }
   const b = e.target.closest('[data-act]');
   if (!b) return;
   const act = b.dataset.act;
+  if (act === 'menu') { menu(document.body.classList.contains('menu-closed')); return; }
+  if (act === 'home') island.controls.setView('hero');    // phones have no Home key
   if (act === 'ai') openAI();
   else if (act === 'sources') openSources();
   else if (act === 'play') {
@@ -379,9 +419,10 @@ document.addEventListener('click', (e) => {
     const box = b.parentElement.querySelector('.orig');
     if (box) box.hidden = !box.hidden;
   } else if (act === 'close') {
+    const box = b.closest('.dlg');                // the dialog this button is in, not just "a" dialog
     if (b.dataset.closeLayer) hideLayer(b.dataset.closeLayer);
+    else if (box) closeDlg(box.id);
     else if ($('#card').classList.contains('open')) closeCard();
-    else { const d = anyDlg(); if (d) closeDlg(d); }
   }
 });
 for (const id of ['ai', 'sourcesdlg']) {
@@ -398,6 +439,7 @@ addEventListener('keydown', (e) => {
     if ($('#card').classList.contains('open')) { closeCard(); return; }
     const d = anyDlg();
     if (d) { closeDlg(d); return; }
+    if (phone() && !document.body.classList.contains('menu-closed')) { menu(false); return; }
     if (vis.length) hideLayer(vis[vis.length - 1]);
   }
 });
@@ -433,7 +475,7 @@ else if (params.get('cam') === 'village') island.controls.setView('hero');
   const raf = () => new Promise((r) => requestAnimationFrame(r));
   await raf(); await raf();                             // requested layers drawn ≥1 frame — programs
   try { island.renderer.compile(island.scene, island.camera); } catch { /* link NOW, */ }  // not inside the
-  await new Promise((r) => setTimeout(r, 1800));        // test's fps window — then fly-in, cascade
+  await new Promise((r) => setTimeout(r, 50));          // test's fps window — then fly-in, cascade
   // TASK_SPEED round 2: and the WHOLE island mounted. The build now yields to
   // the browser between its steps, so the chain above can finish while the
   // village, the harbour and the boats are still mounting — releasing there

@@ -1,3 +1,4 @@
+import { unpack } from '../bake/format.js';
 import * as THREE from 'three';
 import { STYLE, COLOUR } from './style.js';
 import { createTerrain } from './terrain.js';
@@ -9,7 +10,7 @@ import { loadHero } from './hero.js';
 const canvas = document.createElement('canvas'); document.body.appendChild(canvas);
 canvas.style.cssText = 'width:100vw;height:100vh';
 const r = new THREE.WebGLRenderer({ canvas, antialias: true }); r.debug.checkShaderErrors = false;   /* SPEED: the check stalls the page while each shader links */
-r.setPixelRatio(Math.min(devicePixelRatio, 1.5)); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
+r.setPixelRatio(Math.min(devicePixelRatio, window.__lite ? 1.25 : 1.5)); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
 r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.0;
 const scene = new THREE.Scene(); scene.background = new THREE.Color('#c9d3d8'); scene.fog = new THREE.Fog('#c9d3d8', 1800, 8000);
 // ?look=colour (GREY.md order 4): the realistic summer palette. Without the
@@ -78,8 +79,19 @@ const SEA_Y = 0.2;
 // the other modules log their own milliseconds the same way.
 const SPEED_T0 = performance.now(); let SPEED_LAST = SPEED_T0;
 const speedPh = (name) => { const n = performance.now(); console.log(`[speed] ${name}: +${(n - SPEED_LAST).toFixed(0)} ms (total ${(n - SPEED_T0).toFixed(0)} ms)`); SPEED_LAST = n; };
-const heroPrep = loadHero();
-const terrain = await createTerrain({ quality: 'high', seaCover: SEA_Y });
+// BAKED: the finished island is loaded from one file (src_island/bake/format.js)
+// instead of being built here. ?bake=1 is the page that writes the file;
+// ?baked=0, the grey look, an old browser or any load error build it live.
+const BAKE = new URLSearchParams(location.search).has('bake');
+let bake = null;
+if (!BAKE && window.__baked && LOOK) {
+  try {
+    const buf = await (window.__dl?.['assets/baked.bin'] ?? fetch('assets/baked.bin').then((x) => x.arrayBuffer()));
+    bake = await unpack(buf, { skipNear: window.__lite });
+  } catch (e) { console.warn('[bake] building live instead:', e); }
+}
+const heroPrep = bake ? null : loadHero();
+const terrain = await createTerrain({ quality: window.__lite ? 'low' : 'high', seaCover: SEA_Y, baked: bake && bake.ground });
 speedPh('terrain'); window.__boot?.phase(1);
 if (LOOK) {
   const gIn = flatGround(terrain.ground.inTex, terrain.ground.inRect);
@@ -96,7 +108,25 @@ terrain.group.traverse((o) => { if (o.isMesh) o.castShadow = false; }); scene.ad
 // TASK_SPEED round 2: the boot promise — ui.js releases __ready on it, so the
 // flag means the island AND the layers are drawn (the fps and lights-up tests
 // measure a settled scene); a boot error warns and still resolves it.
+function releaseArrays() {
+  if (!window.__lite) return;
+  scene.traverse((o) => {
+    const g = o.isMesh && !o.isInstancedMesh && !o.isLine2 && !o.isLineSegments2 && o.geometry;
+    if (!g || !g.attributes.position?.array) return;
+    g.computeBoundingSphere(); g.computeBoundingBox();
+    for (const a of [...Object.values(g.attributes), g.index]) { const t = a?.isInterleavedBufferAttribute ? a.data : a; t?.onUpload?.(function () { this.array = null; }); }
+  });
+}
 window.__builtP = (async () => {
+  if (bake) {
+    const noTrees = new URLSearchParams(location.search).get('trees') === '0';
+    for (const o of bake.objects) if (!(noTrees && o.userData.tree)) scene.add(o);
+    FP.push(...bake.extra.FP); JSEG.push(...bake.extra.JSEG); RSEG.push(...bake.extra.RSEG); ROOFQ.push(...bake.extra.ROOFQ);
+    speedPh('baked island'); window.__boot?.phase(2);
+    releaseArrays();
+    r.shadowMap.needsUpdate = true;
+    return;
+  }
   const hero = await heroPrep; speedPh('hero models');
   const st = await createStructures({ terrain, heroSkip: hero.skipIndices }); speedPh('structures');
   // GREY.md (owner v4): windows, doors and trim must not vanish into one
@@ -160,6 +190,11 @@ window.__builtP = (async () => {
   await treeBuild(); speedPh('trees');
   scene.add(await outerHouses(terrain, M.house, LOOK)); speedPh('outer houses'); window.__boot?.phase(3);
   r.shadowMap.needsUpdate = true;
+  // PHONES: drop the processor's copy of each shape once it is on the graphics
+  // chip (bounds first: nothing may need the numbers afterwards; the layers
+  // pick only their own geometry)
+  releaseArrays();
+  window.__bakeExtra = { FP, JSEG, RSEG, ROOFQ };
   if (false && Q.get('walk')) { if (Q.has('x')) { p.x = +Q.get('x'); p.z = +Q.get('z'); yaw = +Q.get('yaw'); } stand(p.x, p.z); flip(); }
   r.shadowMap.needsUpdate = true;
 })().catch((e) => { console.warn('[boot] island build stopped:', e); }).then(() => { window.__built = true; });
@@ -167,7 +202,7 @@ window.__builtP = (async () => {
   // (terrain). The 8 s build above runs in long sync chunks that stop the rAF
   // loop, so a key test started on __ready holds keys against the loader, not
   // the camera — src_work/test_controls.mjs waits for this flag.
-const sea = new THREE.Mesh(new THREE.PlaneGeometry(16000, 16000).rotateX(-Math.PI / 2), M.sea); sea.position.y = SEA_Y; sea.receiveShadow = true; scene.add(sea);
+const sea = new THREE.Mesh(new THREE.PlaneGeometry(16000, 16000).rotateX(-Math.PI / 2), M.sea); sea.name = 'sea'; sea.position.y = SEA_Y; sea.receiveShadow = true; scene.add(sea);
 
 // ---- the world's hard facts: walls, decks, gravel ------------------------
 // structures.js hands over what it drew: the scaled footprint rings (walls),
@@ -414,7 +449,7 @@ for (let i = 0; i < to.length; i += 6) {
 const inst = (g, m, a, sh) => {
   const k = new THREE.InstancedMesh(g, m, a.length), q = new THREE.Matrix4();
   a.forEach((p, i) => k.setMatrixAt(i, q.makeScale(p[3], p[4], p[5]).setPosition(p[0], p[1], p[2])));
-  k.castShadow = sh; k.receiveShadow = sh; k.frustumCulled = false; scene.add(k);
+  k.castShadow = sh; k.receiveShadow = sh; k.frustumCulled = false; k.userData.tree = true; scene.add(k);
 };
 const instT = (g, mats, a) => {
   const k = new THREE.InstancedMesh(g, mats, a.length), m = new THREE.Matrix4();
@@ -423,7 +458,7 @@ const instT = (g, mats, a) => {
     q.setFromAxisAngle(UP, p[6]);
     k.setMatrixAt(i, m.compose(pv.set(p[0], p[1], p[2]), q, sv.set(p[3], p[4], p[5])));
   });
-  k.castShadow = k.receiveShadow = true; k.frustumCulled = false; scene.add(k);
+  k.castShadow = k.receiveShadow = true; k.frustumCulled = false; k.userData.tree = true; scene.add(k);
 };
 if (Q.get('near') !== '0') for (let t = 0; t < 3; t++) for (let v = 0; v < 5; v++) instT(TREE_BINS[t][v], [M.trunk, FAMILIES[t][1]], TR[t * 5 + v]);
 const coneFar = new THREE.ConeGeometry(1.6, 1, 6); coneFar.translate(0, 0.5, 0);   // 16 Dec: far ring as a real cheap cone (~10 triangles; pineGeo(1) was ~330 per tree)
@@ -433,7 +468,7 @@ console.log(`[trees] ${nIn} inner (pine/spruce/leafy, 5 variants each), ${far.le
 };
 
 scene.add(new THREE.HemisphereLight(LOOK ? COLOUR.hemiSky : '#e6eef2', LOOK ? COLOUR.hemiGround : '#8b8a84', 1.5));
-const sun = new THREE.DirectionalLight(LOOK ? COLOUR.sun : '#fff0d8', 3.2); sun.position.set(-260, 200, -190); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096);
+const sun = new THREE.DirectionalLight(LOOK ? COLOUR.sun : '#fff0d8', 3.2); sun.position.set(-260, 200, -190); sun.castShadow = true; sun.shadow.mapSize.setScalar(window.__lite ? 1024 : 4096);
 Object.assign(sun.shadow.camera, { left: -400, right: 400, top: 400, bottom: -400, near: 10, far: 1100 }); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.4; scene.add(sun);
 // The shadow rect below is a pure function of the camera, and nothing else
 // in the castShadow scene animates (the boat bob is ±7 cm, shadow-static at
@@ -533,8 +568,9 @@ const stand = (x, z) => {
 // island is the picture, not the manual — and it names the TOUCH gestures too
 // (NIGHT ORDERS 4): one finger moves, two fingers turn and zoom.
 const tip = document.createElement('div');
+tip.id = 'tip';
 tip.style.cssText = 'position:fixed;left:12px;bottom:10px;color:#26323a;'
-  + 'font:12px Segoe UI,sans-serif;background:#ffffffb0;padding:5px 9px;'
+  + 'font:13px Segoe UI,sans-serif;background:#ffffffb0;padding:5px 9px;'
   + 'border-radius:5px;max-width:70vw;transition:opacity .8s;opacity:1';
 document.body.appendChild(tip);
 let tipUntil = 0;
