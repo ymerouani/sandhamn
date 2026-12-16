@@ -80,8 +80,6 @@ a { color: var(--link); }
 .lrow.off .lgn { color: var(--ink-soft); text-decoration: line-through; }
 .lrow .eye { color: var(--ink-soft); font-size: 13px; }
 
-.fact { padding: 10px 8px; border-top: 1px solid var(--line); }
-.fact:first-of-type { border-top: 0; }
 .fact .ft { display: flex; align-items: center; gap: 8px; }
 .fact .ft b { font-size: 16px; flex: 1; }
 .fact .tx { margin: 4px 0 6px; font-size: 15px; }
@@ -91,12 +89,9 @@ a { color: var(--link); }
 }
 .badge.ok { background: rgba(42, 157, 143, 0.16); color: #1c6157; }
 .badge.dis { background: rgba(231, 111, 81, 0.18); color: #8c3a20; }
-.src { font-size: 13.5px; color: var(--ink-soft); margin: 4px 0; }
 .src a { text-decoration: none; }
 .src a:hover { text-decoration: underline; }
 .src .kind { color: var(--ink-soft); }
-.orig { margin: 4px 0; }
-.orig .words { font-style: italic; margin-top: 3px; }
 
 button.mini {
   border: 1px solid var(--line); background: rgba(255,255,255,.55);
@@ -139,7 +134,9 @@ text { fill: var(--ink-soft); font-size: 13px; }
 #card.open { display: block; }
 #card .ct { font-size: 19px; font-weight: 650; margin: 0 0 6px; display: flex; gap: 8px; align-items: flex-start; }
 #card .ct b { flex: 1; }
-#card .tx { font-size: 18px; margin: 0 0 8px; }
+#card .tx { font-size: 17px; margin: 6px 0 0; }
+#card .ft b { font-size: 19px; }
+#card .src { font-size: 14px; }
 #card .n { font-size: 14px; color: var(--ink-soft); margin: 8px 0 4px; }
 
 /* floating hover label */
@@ -208,6 +205,75 @@ body.menu-closed #menubtn { display: flex; }
 .row { padding: 6px 10px; margin: 1px 0; }
 .row .nm { font-size: 15px; line-height: 1.3; }
 
+/* ---------- tidy cards (16 Dec): in brief on top, one look for every layer ---------- */
+.panel .about { margin: 6px 0 12px; }
+.panel h3 { margin: 18px 0 4px; padding: 0 8px; font-size: 13px; }
+.keys { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 4px; }
+.key {
+  display: flex; flex-direction: column; gap: 2px; text-align: left; cursor: pointer;
+  padding: 9px 11px 10px; border-radius: 11px; border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.62); transition: background 200ms, border-color 200ms;
+}
+.key:hover, .key:focus-visible { background: #fff; border-color: rgba(27, 108, 168, 0.55); }
+.key b { font-size: 20px; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; color: var(--ink); }
+.key span { font-size: 13.5px; line-height: 1.3; color: var(--ink-soft); }
+.keys .key:last-child:nth-child(odd) { grid-column: 1 / -1; }
+
+.legend { margin: 0 0 2px; }
+.lrow { padding: 5px 8px; }
+.lrow .swx.k-area, .lrow .swx.k-buildings { width: 14px; height: 14px; border-radius: 4px; margin: 0 6px; }
+.lrow .swx.k-point { width: 12px; height: 12px; border-radius: 50%; margin: 0 7px; }
+.lrow .val { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lgroup { margin: 0 0 6px; }
+.lgroup .gnote { margin: 6px 8px 2px; font-size: 14.5px; }
+.lgroup .src { margin: 2px 8px 0; }
+
+/* a fact = one white card: title, plain text, then a quiet source foot */
+#right .fact {
+  margin: 8px 0 0; padding: 11px 12px 9px; border: 1px solid var(--line); border-radius: 11px;
+  background: rgba(255, 255, 255, 0.5); cursor: pointer; transition: background 200ms, border-color 200ms;
+}
+#right .fact:hover, #right .fact:focus-visible { background: rgba(255, 255, 255, 0.92); border-color: rgba(27, 108, 168, 0.45); }
+.fact .ft { display: block; }
+.fact .ft b { display: block; line-height: 1.3; }
+.fact .ft .badge { display: inline-block; margin: 0 0 5px; cursor: help; }
+.fact .tx { margin: 4px 0 0; }
+.fact .from { font-size: 13px; color: var(--ink-soft); margin: 0 0 3px; }
+.fact .chart { margin: 10px 0 0; }
+.fact .srcs { margin-top: 9px; padding-top: 7px; border-top: 1px solid var(--line); }
+.src { font-size: 13px; line-height: 1.4; margin: 0; color: var(--ink-soft); }
+.src + .src { margin-top: 5px; }
+.src a { color: #3d6480; }
+.src a:hover { color: var(--link); }
+.quo {
+  border: 0; background: none; padding: 0; margin-left: 2px; cursor: pointer; white-space: nowrap;
+  font-size: 13px; color: #3d6480; text-decoration: underline dotted; text-underline-offset: 2px;
+}
+.quo:hover { color: var(--link); text-decoration-style: solid; }
+.orig { margin: 6px 0 2px; padding: 6px 10px; border-left: 3px solid rgba(27, 108, 168, 0.35); background: rgba(22, 50, 63, 0.045); border-radius: 0 8px 8px 0; }
+.orig .words { display: block; font-style: italic; margin: 0 0 3px; color: var(--ink); }
+.orig .chk { display: block; }
+.fact.flash { animation: flash 1.8s ease-out; }
+@keyframes flash { 0%, 35% { background: rgba(27, 108, 168, 0.22); } 100% { background: rgba(255, 255, 255, 0.5); } }
+#card .fact + .fact { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+#card .fact:first-of-type { padding-top: 0; }
+.key.long b { font-size: 17px; }
+
+.time { margin: 8px 0 0; padding: 10px 10px 10px; border-radius: 11px; background: rgba(22, 50, 63, 0.05); }
+.time .tchart { margin-top: 2px; }
+.time .tchart .src { margin-top: 4px; }
+.time .yfacts:empty { display: none; }
+
+.chart svg { width: 100%; max-width: 340px; height: auto; }
+.chart .cv { fill: var(--ink); font-weight: 600; }
+.chart .bar { fill: #1b6ca8cc; }
+.chart .ln { fill: none; stroke: #1b6ca8; stroke-width: 2.2; stroke-linejoin: round; }
+.chart .ar { fill: rgba(27, 108, 168, 0.1); }
+.chart .pt { fill: #fff; stroke: #1b6ca8; stroke-width: 2.2; }
+.chart .pt.on { fill: #1b6ca8; }
+.unk { margin-top: 16px; }
+.unk h3 { padding: 0; }
+
 /* ---------- small screens ---------- */
 @media (max-width: 700px), (max-height: 500px) and (pointer: coarse) {
   :root { --sheet: 0px; }
@@ -248,6 +314,9 @@ body.menu-closed #menubtn { display: flex; }
   #right .panel:last-child { padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
   button.mini { min-height: 36px; padding: 6px 14px; }
   input[type="range"] { height: 36px; }
+  .quo { display: block; margin: 6px 0 0; min-height: 36px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 9px; background: rgba(255,255,255,.55); text-decoration: none; font-size: 14px; color: var(--ink); }
+  .key { min-height: 56px; }
+  .lrow { min-height: 40px; }
 }
 
 /* phone held sideways: the sheets keep to the left, the map to the right */

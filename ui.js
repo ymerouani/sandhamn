@@ -53,66 +53,67 @@ const CERT = {
   'sources disagree': ['certDisagree', 'certHDisagree', 'dis'],
 };
 const badge = (c) => {
-  const [k, h, cls] = CERT[c] || CERT['one source'];
+  if (!CERT[c] || c === 'one source') return '';     // one source is the rule; the one source line under the text shows it
+  const [k, h, cls] = CERT[c];
   return `<span class="badge ${cls}" title="${esc(t(h))}">${t(k)}</span>`;
 };
-const srcHTML = (s) => {
+// one quiet line per source document; its quoted words open in place
+const srcHTML = (s, origs = []) => {
   const pg = s.page != null && s.page !== '' ? `, ${t('pageShort')} ${esc(s.page)}` : '';
   const what = `${esc(s.publisher)}, ${esc(s.title)} (${esc(s.year)})${pg}`;
   const link = s.url
     ? `<a data-source href="${esc(s.jump || s.url)}" target="_blank" rel="noopener">${what}</a>`   // jump: opens at the quoted words
     : `<span data-source>${what}</span> — ${t('notPublic')}`;
-  return `<div class="src">${t('sourceLead')}${link}${s.kind ? ` <span class="kind">· ${esc(s.kind)}</span>` : ''}</div>`;
+  const quo = origs.length ? ` <button class="quo" data-act="original" aria-expanded="false">${t('originalBtn')}</button>
+    <div class="orig" hidden>${origs.map((o) => `<span class="words">“${esc(o.original)}”</span>`).join('')}<span class="chk">${t('checked')} ${esc(origs[0].checked)}</span></div>` : '';
+  return `<div class="src"><span class="sl">${t('sourceLead')}</span>${link}${s.kind ? ` <span class="kind">· ${esc(s.kind)}</span>` : ''}${quo}</div>`;
 };
-const origHTML = (s) => s.original ? `<div class="src">
-  <button class="mini" data-act="original">${t('originalBtn')}</button>
-  <div class="orig" hidden><span class="words">“${esc(s.original)}”</span><div>${t('checked')} ${esc(s.checked)}</div></div>
-</div>` : '';
 
-function chartHTML(item) {
+function chartHTML(item, mark) {
   const c = item.chart;
   if (!c) return '';
-  const W = 304, H = 118, L = 42, R = 10, T = 20, B = 22;
-  const iw = W - L - R, ih = H - T - B;
+  const W = 304, H = 138, L = 8, R = 8, T = 42, B = 24;
+  const iw = W - L - R, ih = H - T - B, n = c.data.length;
   const vals = c.data.map((d) => d[1]);
   const max = Math.max(...vals, 1);
   const ys = (v) => T + ih - (v / max) * ih;
-  let inner = `<text x="${L}" y="12">${esc(c.unit)}</text>`;
-  inner += `<line x1="${L}" y1="${T + ih}" x2="${W - R}" y2="${T + ih}" stroke="#16323f33"/>
-    <text x="6" y="${T + 4}">${max}</text><text x="6" y="${T + ih + 4}">0</text>`;
+  const num = (v) => String(v).replace('.', ',');
+  let inner = `<text x="0" y="13">${esc(c.unit)}</text>
+    <line x1="0" y1="${T + ih}" x2="${W}" y2="${T + ih}" stroke="#16323f44"/>`;
   if (c.type === 'bars') {
-    const bw = Math.min(26, iw / c.data.length - 6);
-    const cxOf = (i) => L + (i + 0.5) * (iw / c.data.length);
-    const halfW = c.data.map((d) => String(d[0]).length * 3.55 + 4);   // half of 13px text width
-    const keep = new Set();
-    let lastEnd = -1e9;
-    for (let i = 0; i < c.data.length; i++) {
-      if (cxOf(i) - halfW[i] < lastEnd && i !== c.data.length - 1) continue;   // labels never overlap
-      if (i === c.data.length - 1) {                       // make room for the last label
-        const prev = [...keep].pop();
-        if (prev !== undefined && cxOf(prev) + halfW[prev] > cxOf(i) - halfW[i]) keep.delete(prev);
-      }
-      keep.add(i); lastEnd = cxOf(i) + halfW[i];
-    }
+    const slot = iw / n, bw = Math.min(26, slot - 8);
     c.data.forEach(([x, v], i) => {
-      const cx = cxOf(i);
-      inner += `<rect class="bar" x="${cx - bw / 2}" y="${ys(v)}" width="${bw}" height="${T + ih - ys(v)}" fill="#1b6ca8cc" rx="2"><title>${esc(x)}: ${esc(v)}</title></rect>`;
-      if (keep.has(i)) inner += `<text x="${Math.max(L + halfW[i], Math.min(cx, W - R - halfW[i]))}" y="${H - 6}" text-anchor="middle">${esc(x)}</text>`;   // last label never clips (s8)
+      const cx = L + (i + 0.5) * slot;
+      inner += `<rect class="bar" x="${cx - bw / 2}" y="${ys(v)}" width="${bw}" height="${T + ih - ys(v)}" rx="2"><title>${esc(x)}: ${esc(v)}</title></rect>
+        <text class="cv" x="${cx}" y="${ys(v) - 5}" text-anchor="middle">${num(v)}</text>
+        <text x="${cx}" y="${H - 6}" text-anchor="middle">${esc(x)}</text>`;
     });
   } else {
-    const xs = (i) => L + (c.data.length === 1 ? iw / 2 : i * (iw / (c.data.length - 1)));
-    let d = '';
-    c.data.forEach(([, v], i) => { d += (i ? 'L' : 'M') + xs(i).toFixed(1) + ' ' + ys(v).toFixed(1); });
-    inner += `<path d="${d}" fill="none" stroke="#1b6ca8" stroke-width="2.2"/>`;
+    const years = c.data.every((d) => typeof d[0] === 'number');      // years keep their real distance
+    const x0 = c.data[0][0], x1 = c.data[n - 1][0];
+    const PL = L + 10, pw = iw - 20;
+    const xs = (i) => PL + (n === 1 ? pw / 2 : years ? ((c.data[i][0] - x0) / (x1 - x0)) * pw : i * (pw / (n - 1)));
+    const base = T + ih;
+    const line = c.data.map(([, v], i) => `${xs(i).toFixed(1)} ${ys(v).toFixed(1)}`);
+    inner += `<path class="ar" d="M${xs(0).toFixed(1)} ${base}L${line.join('L')}L${xs(n - 1).toFixed(1)} ${base}Z"/><path class="ln" d="M${line.join('L')}"/>`;
+    const mi = mark == null ? -1 : c.data.findIndex((d) => d[0] === mark);
+    // numbers at the chosen year, the ends, the top and the bottom; never two on top of each other
+    const lab = [];
+    for (const i of [mi, 0, n - 1, vals.indexOf(Math.max(...vals)), vals.indexOf(Math.min(...vals))]) {
+      if (i >= 0 && !lab.some((j) => Math.abs(xs(j) - xs(i)) < 30)) lab.push(i);
+    }
     c.data.forEach(([x, v], i) => {
-      inner += `<circle class="pt" cx="${xs(i)}" cy="${ys(v)}" r="3.4" fill="#fff" stroke="#1b6ca8" stroke-width="2.2"><title>${esc(x)}: ${esc(v)}</title></circle>`;
+      inner += `<circle class="pt${i === mi ? ' on' : ''}" cx="${xs(i).toFixed(1)}" cy="${ys(v).toFixed(1)}" r="${i === mi ? 5 : 3.2}"><title>${esc(x)}: ${esc(v)}</title></circle>`;
+      if (lab.includes(i)) inner += `<text class="cv" x="${xs(i).toFixed(1)}" y="${(ys(v) - 10).toFixed(1)}" text-anchor="middle">${num(v)}</text>`;
     });
-    inner += `<text x="${L}" y="${H - 6}">${esc(c.data[0][0])}</text><text x="${W - R}" y="${H - 6}" text-anchor="end">${esc(c.data[c.data.length - 1][0])}</text>`;
+    const xl = [0, n - 1];
+    if (mi > 0 && mi < n - 1 && xs(mi) - xs(0) > 44 && xs(n - 1) - xs(mi) > 44) xl.push(mi);
+    for (const i of xl) inner += `<text${i === mi ? ' class="cv"' : ''} x="${i === 0 ? 0 : i === n - 1 ? W : xs(i).toFixed(1)}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}">${esc(c.data[i][0])}</text>`;
   }
-  return `<div class="chart"><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(c.unit)}">${inner}</svg></div>`;
+  return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(c.unit)}">${inner}</svg></div>`;
 }
 
-function factHTML(item) {
+function factHTML(item, from) {
   // A fact shows ONCE (TASK_NOW 3): the sources of ONE document (same
   // publisher, title, year, kind) merge into a single "Source:" line with
   // their pages joined; every original quotation stays under that one line.
@@ -124,10 +125,10 @@ function factHTML(item) {
     if (s.page != null && s.page !== '' && !d.pages.includes(String(s.page))) d.pages.push(String(s.page));
     if (s.original) d.origs.push(s);
   }
-  return `<div class="ft"><b>${esc(item.title)}</b>${badge(item.certainty)}</div>
+  return `${from ? `<div class="from">${t('fromLayer')} ${esc(from)}</div>` : ''}<div class="ft">${badge(item.certainty)}<b>${esc(item.title)}</b></div>
   <p class="tx">${esc(item.text)}</p>
-  ${chartHTML(item)}
-  ${docs.map((d) => srcHTML({ ...d.s, page: d.pages.length ? d.pages.join(', ') : d.s.page, jump: d.s.jump || d.origs.find((x) => x.jump)?.jump }) + d.origs.map((s) => origHTML(s)).join('')).join('')}`;
+  ${chartHTML(item, item.id === 'h1990' ? year : undefined)}
+  <div class="srcs">${docs.map((d) => srcHTML({ ...d.s, page: d.pages.length ? d.pages.join(', ') : d.s.page, jump: d.s.jump || d.origs.find((x) => x.jump)?.jump }, d.origs)).join('')}</div>`;
 }
 
 /* ------------------------------------------------------------------- DOM -- */
@@ -221,43 +222,81 @@ function hideLayer(id, silent) {
 function toggleLayer(id) { vis.includes(id) ? hideLayer(id) : showLayer(id); }
 
 /* ---------- right: one panel per open layer ---------- */
-function timeResHTML() {
-  const it = byId.get('h1990')?.item;
-  const rv = resAt(year);
-  if (!it || !it.chart || rv == null) return '';
-  return `<div class="res" data-fact="h1990">${rv} ${esc(it.chart.unit)}${srcHTML(it.sources[0])}</div>`;
+// the boundary of a year: per kind the latest one not after the chosen year (the same rule as the map)
+function yearPick(l) {
+  const best = new Map();
+  for (const i of l.items) if (i.years && i.years[0] <= year && !(best.get(i.style) >= i.years[0])) best.set(i.style, i.years[0]);
+  return (i) => !i.years || best.get(i.style) === i.years[0];
 }
-
-function panelHTML(l) {
-  const off = legendOff.get(l.id) || new Set();
-  const shapeItems = l.items.filter((i) => i.geometry.type !== 'island');
-  const islandItems = l.items.filter((i) => i.geometry.type === 'island');
-  const hasYear = l.items.some((i) => i.years);
-  const wi = yearList.indexOf(year);
+const factDiv = (i, attr, from) => `<div class="fact" data-fact="${i.id}" ${attr} tabindex="0">${factHTML(i, from)}</div>`;
+function yearFactsHTML(l) {
+  const pick = yearPick(l);
+  return l.items.filter((i) => i.years && pick(i)).map((i) => factDiv(i, `data-hover="${i.id}"`)).join('');
+}
+function timeHTML(l) {
+  const it = byId.get('h1990')?.item;
   return `
-  <section class="panel paper" data-panel="layer">
-    <div class="head">${iconSVG(iconOf(l))}<h2>${esc(l.name)}</h2>
-      <button class="mini" data-act="close" data-close-layer="${l.id}">${t('closeBtn')}</button></div>
-    <p class="about">${esc(l.about)}</p>
-    ${l.legend.map((g) => {
-      const sw = layerSwatch(l, g);           // the swatch shows what the MAP draws for THIS entry (TASK_TYPES)
-      return `
-      <div class="lrow${off.has(g.style) ? ' off' : ''}" data-legend="${g.style}" data-legend-layer="${l.id}"
-           tabindex="0" role="switch" aria-checked="${!off.has(g.style)}">
-        <span class="swx${g.dash ? ' dash' : ''}" style="${g.dash ? `color:${sw}` : `background:${sw}`}"></span>
-        <span class="lgn">${esc(g.name)}</span><span class="eye">${off.has(g.style) ? t('legendOff') : ''}</span>
-      </div>`; }).join('')}
-    ${hasYear ? `
     <div class="time">
       <div class="ty"><span class="yr">${year}</span>
         <button class="mini" data-act="play">${playing ? t('pauseBtn') : t('playBtn')}</button></div>
-      ${timeResHTML()}
-      <input type="range" data-year min="0" max="${yearList.length - 1}" step="1" value="${wi}" aria-label="${t('yearWord')}">
+      <input type="range" data-year min="0" max="${yearList.length - 1}" step="1" value="${yearList.indexOf(year)}" aria-label="${t('yearWord')}">
       <div class="ticks"><span>${yearList[0]}</span><span>${yearList[yearList.length - 1]}</span></div>
-    </div>` : ''}
-    ${shapeItems.map((i) => `<div class="fact" data-fact="${i.id}" data-hover="${i.id}" tabindex="0">${factHTML(i)}</div>`).join('')}
+      ${it && it.chart ? `<div class="tchart" data-fact="h1990">${chartHTML(it, year)}${srcHTML(it.sources[0])}</div>` : ''}
+      <div class="yfacts">${yearFactsHTML(l)}</div>
+    </div>`;
+}
+
+function legendHTML(l) {
+  const off = legendOff.get(l.id) || new Set();
+  const row = (g, grp) => {
+    const sw = layerSwatch(l, g);           // the swatch shows what the MAP draws for THIS entry (TASK_TYPES)
+    const it = grp && l.items.find((i) => i.style === g.style && i.value);
+    let name = g.name;
+    if (grp && grp.strip && name.startsWith(grp.strip)) { name = name.slice(grp.strip.length); name = name[0].toUpperCase() + name.slice(1); }
+    return `
+      <div class="lrow${off.has(g.style) ? ' off' : ''}" data-legend="${g.style}" data-legend-layer="${l.id}"
+           tabindex="0" role="switch" aria-checked="${!off.has(g.style)}">
+        <span class="swx k-${g.kind}${g.dash ? ' dash' : ''}" style="${g.dash ? `color:${sw}` : `background:${sw}`}"></span>
+        <span class="lgn">${esc(name)}</span>${it ? `<span class="val">${esc(it.value)}</span>` : ''}${off.has(g.style) ? `<span class="eye">${t('legendOff')}</span>` : ''}
+      </div>`;
+  };
+  const groups = l.groups || [];
+  const inGroup = new Set(groups.flatMap((g) => g.styles));
+  // a table from ONE source (road surfaces, road classes): one block with its source, not one card per line
+  let h = groups.map((grp) => `
+    <div class="lgroup" data-fact="${grp.source}">
+      <h3>${esc(grp.title)}</h3>
+      ${grp.styles.map((st) => row(l.legend.find((g) => g.style === st), grp)).join('')}
+      <p class="gnote">${esc(grp.note)}</p>
+      ${srcHTML(byId.get(grp.source).item.sources[0])}
+    </div>`).join('');
+  const rest = l.legend.filter((g) => !inGroup.has(g.style));
+  if (rest.length) h += `<div class="legend">${rest.map((g) => row(g)).join('')}</div>`;
+  return h;
+}
+
+function panelHTML(l) {
+  const groups = l.groups || [];
+  const inGroup = new Set(groups.flatMap((g) => g.styles));
+  const hasYear = l.items.some((i) => i.years);
+  const shapeItems = l.items.filter((i) => i.geometry.type !== 'island' && !i.years && !(inGroup.has(i.style) && i.value));
+  const islandItems = l.items.filter((i) => i.geometry.type === 'island');
+  const also = (l.also || []).map((id) => byId.get(id)).filter(Boolean);
+  return `
+  <section class="panel paper" data-panel="layer" data-panel-id="${l.id}">
+    <div class="head">${iconSVG(iconOf(l))}<h2>${esc(l.name)}</h2>
+      <button class="mini" data-act="close" data-close-layer="${l.id}">${t('closeBtn')}</button></div>
+    <p class="about">${esc(l.about)}</p>
+    ${l.key && l.key.length ? `<div class="keys">${l.key.map((k) => `<button class="key${k.v.length > 11 ? ' long' : ''}" data-key="${k.id}" title="${t('keyTitle')}"><b>${esc(k.v)}</b><span>${esc(k.k)}</span></button>`).join('')}</div>` : ''}
+    ${groups.length ? '' : `<h3>${t('onMap')}</h3>`}
+    ${legendHTML(l)}
+    ${hasYear ? timeHTML(l) : ''}
+    ${groups.length && shapeItems.length ? `<h3>${t('onMap')}</h3>` : ''}
+    ${shapeItems.map((i) => factDiv(i, `data-hover="${i.id}"`)).join('')}
     ${islandItems.length ? `<h3>${t('wholeIsland')}</h3>` : ''}
-    ${islandItems.map((i) => `<div class="fact" data-fact="${i.id}" data-islandrow tabindex="0">${factHTML(i)}</div>`).join('')}
+    ${islandItems.map((i) => factDiv(i, 'data-islandrow')).join('')}
+    ${also.length ? `<h3>${t('alsoHere')}</h3>` : ''}
+    ${also.map(({ item, layer }) => factDiv(item, 'data-islandrow', layer.name)).join('')}
     <div class="unk" data-unknown>
       ${iconSVG('question')}
       <div><h3>${t('notKnown')}</h3><ul>${l.unknown.map((u) => `<li>${esc(u)}</li>`).join('')}</ul></div>
@@ -273,12 +312,20 @@ function renderRight() {
 }
 function updateYear() {
   for (const p of $$('#right .time')) {
+    const l = data.layers.find((x) => x.id === p.closest('.panel').dataset.panelId);
     p.querySelector('.yr').textContent = year;
     p.querySelector('input[data-year]').value = yearList.indexOf(year);
-    const res = timeResHTML();
-    const old = p.querySelector('.res');
-    if (old) old.outerHTML = res;
-    else if (res) p.querySelector('input[data-year]').insertAdjacentHTML('beforebegin', res);
+    const it = byId.get('h1990')?.item, ch = p.querySelector('.tchart .chart');
+    if (ch && it) ch.outerHTML = chartHTML(it, year);
+    const yf = p.querySelector('.yfacts');
+    yf.innerHTML = yearFactsHTML(l); bindFacts(yf);
+  }
+  // an open card about one year's boundary follows the slider
+  const cid = $('#card .fact')?.dataset.fact, ci = cid && byId.get(cid);
+  if (ci && ci.item.years && $$('#card .fact').length === 1) {
+    const pick = yearPick(ci.layer);
+    const nx = ci.layer.items.find((i) => i.years && i.style === ci.item.style && pick(i));
+    if (nx && nx.id !== cid) openCard([nx.id]);
   }
 }
 
@@ -307,7 +354,28 @@ function bindPanel() {
       renderRight();
     });
   }
-  for (const el of $$('#right .fact')) {
+  for (const el of $$('#right .key')) {          // "in brief": a tile opens its card (text + source) and shows the place
+    const id = el.dataset.key, f = byId.get(id);
+    if (!f) continue;
+    const own = el.closest('.panel').dataset.panelId === f.layer.id;
+    const shape = own && f.item.geometry.type !== 'island';
+    el.addEventListener('mouseenter', () => { if (shape) api.highlight([id]); else api.showOutline(true); });
+    el.addEventListener('mouseleave', () => { api.showOutline(false); api.highlight(null); });
+    el.addEventListener('click', () => {
+      if (own && f.item.years && f.item.years[0] !== year) { year = f.item.years[0]; api.setYear(year); updateYear(); }
+      openCard([id]);
+      if (shape) api.focus(id);
+      const row = el.closest('.panel').querySelector(`.fact[data-fact="${id}"]`);
+      if (row && !phone()) {
+        row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        row.classList.add('flash'); setTimeout(() => row.classList.remove('flash'), 1800);
+      }
+    });
+  }
+  bindFacts($('#right'));
+}
+function bindFacts(root) {
+  for (const el of $$('.fact', root)) {
     el.addEventListener('mouseenter', () => {
       if (el.hasAttribute('data-islandrow')) api.showOutline(true);
       else api.highlight([el.dataset.fact]);
@@ -417,7 +485,7 @@ document.addEventListener('click', (e) => {
     }, 900);
   } else if (act === 'original') {
     const box = b.parentElement.querySelector('.orig');
-    if (box) box.hidden = !box.hidden;
+    if (box) { box.hidden = !box.hidden; b.setAttribute('aria-expanded', String(!box.hidden)); }
   } else if (act === 'close') {
     const box = b.closest('.dlg');                // the dialog this button is in, not just "a" dialog
     if (b.dataset.closeLayer) hideLayer(b.dataset.closeLayer);
