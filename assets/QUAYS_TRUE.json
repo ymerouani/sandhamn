@@ -1,0 +1,12 @@
+{"note":"measured by the director on the true-scale aerial, about 1 m accurate; scene metres [x,z]; deck = top above sea (heights are estimates)",
+"polygons":[
+{"id":"steamboat_quay","surface":"concrete","deck":1.2,"ring":[[-29.7,-2.3],[-4.4,2.2],[-6.5,14.3],[-32,9.5]]},
+{"id":"parasol_deck","surface":"wood","deck":1.0,"ring":[[170,9],[189,15],[184.4,32],[166.4,25.5]]},
+{"id":"east_quay","surface":"concrete","deck":1.2,"ring":[[237,54.4],[243,51],[248,44],[259,49],[258,56],[252,68],[237,60]]},
+{"id":"customs_east_quay","surface":"concrete","deck":1.2,"ring":[[-10,-112.7],[-3,-112.7],[-2.5,-97.8],[-10,-96.5]]},
+{"id":"pilot_pier","surface":"concrete","deck":1.0,"ring":[[-52,-79.5],[1.5,-86.5],[1,-90.5],[4.2,-90.5],[4.2,-82.4],[-51.5,-75]]}],
+"bands":[
+{"id":"hotel_promenade","surface":"wood","deck":0.9,"depth_inland":4.5,"front":[[40,22.4],[54,25],[68,28],[90,31.4],[100,31.4],[110,29],[126,26],[140,22.4]]},
+{"id":"hotel_promenade_east","surface":"wood","deck":0.9,"depth_inland":4,"front":[[186,27],[200,34],[214,42],[226,48.6],[237,54.4]]},
+{"id":"cabin_quay","surface":"wood","deck":0.9,"depth_inland":4,"front":[[252,70],[272,89],[301,115]]}],
+"wide_piers":{"note":"give the lines.json jetty that starts near the first point this width","items":[[[68,28],2.4],[[99,31],2.4],[[140,22],3.2],[[188,14],3.2],[[229,38],3.6],[[258,50],2.6],[[272,89],2.6],[[28,22],4.0]]}}

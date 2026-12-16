@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Sandhamns kontextlager</title>
+<link rel="stylesheet" href="./style.css">
+<script>
+// The lab page is the grey board: the island loads in its grey light and the
+// layer colours glow on top of the dimmed clay (TASK.md). grey.js takes the
+// realistic summer palette ONLY with ?look=colour (GREY.md order 4 — its own
+// comment and style.js: "without the flag the page stays exactly grey"), so
+// pin look=grey here. This classic script runs before the deferred module
+// scripts below, and an explicit ?look= is never overwritten.
+(function () {
+  try {
+    var u = new URL(location.href);
+    if (!u.searchParams.has('look')) { u.searchParams.set('look', 'grey'); history.replaceState(null, '', u.toString()); }
+  } catch (e) { /* exotic URL scheme: leave it; grey.js falls back to its flag */ }
+})();
+</script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./node_modules/three/build/three.module.js",
+    "three/addons/": "./node_modules/three/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<script type="module" src="./src_island/scene/grey.js"></script>
+<script type="module" src="./ui.js"></script>
+</body>
+</html>

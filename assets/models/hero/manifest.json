@@ -1,0 +1,35 @@
+[
+ {
+  "name": "ferry",
+  "file": "assets/models/hero/ferry.glb",
+  "score": 6,
+  "kind": "ferry",
+  "yaw_deg": 180,
+  "scale": 1,
+  "note": "forward is -z in the file; at yaw 180 the bow points to +z (the quay); waterline y=0; place at the harbour berth"
+ },
+ {
+  "name": "tullhus",
+  "file": "assets/models/hero/tullhus.glb",
+  "score": 6,
+  "kind": "building",
+  "building_index": 4,
+  "x": -70.22,
+  "z": -126.59,
+  "y": 4.51,
+  "scale": 1.3,
+  "yaw_deg": 0
+ },
+ {
+  "name": "hotell",
+  "file": "assets/models/hero/hotell.glb",
+  "score": 6,
+  "kind": "building",
+  "building_index": 0,
+  "x": 159.72,
+  "z": 51.23,
+  "y": 1.83,
+  "scale": 1.3,
+  "yaw_deg": 0
+ }
+]
