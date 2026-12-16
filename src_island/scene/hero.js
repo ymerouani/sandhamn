@@ -50,13 +50,39 @@ export async function loadHero() {
   }
   const entries = Array.isArray(manifest) ? manifest : [];
   const models = [];
-  for (const entry of entries) {
-    if (!entry || typeof entry.file !== 'string') continue;
+  // TASK_SPEED: the GLBs used to download one after another, each parse
+  // blocking the next fetch. All of them now download in parallel (index.html
+  // may already have them in flight via window.__dl); parsing stays in
+  // manifest order on the main thread, with a yield between models so the
+  // browser breathes. A model whose download or parse fails keeps its old
+  // object exactly as before (TASK_HERO 3 + 6).
+  const bufs = await Promise.all(entries.map(async (entry) => {
+    if (!entry || typeof entry.file !== 'string') return null;
+    try {
+      const dl = window.__dl;
+      const pre = dl ? (dl[entry.file] !== undefined ? dl[entry.file] : dl[new URL(entry.file, location.href).href]) : undefined;
+      if (pre !== undefined) {
+        const b = await pre;
+        if (!b) throw new Error('prefetch failed');
+        return b;
+      }
+      const res = await fetch(entry.file);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.arrayBuffer();
+    } catch (e) {
+      console.warn(`[hero] ${entry.file} failed (${e.message}) — ${entry.name || 'the old object'} stays as it was`);
+      return null;
+    }
+  }));
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i], buf = bufs[i];
+    if (!entry || typeof entry.file !== 'string' || !buf) continue;
     try {
       const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
-      const node = (await new GLTFLoader().loadAsync(entry.file)).scene;
+      const node = (await new GLTFLoader().parseAsync(buf, '')).scene;
       dress(node, colour);
       models.push({ entry, node });
+      await globalThis.__yield?.();          // yield between parses
     } catch (e) {
       console.warn(`[hero] ${entry.file} failed (${e.message}) — ${entry.name || 'the old object'} stays as it was`);
     }

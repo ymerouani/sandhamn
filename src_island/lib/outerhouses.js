@@ -28,8 +28,33 @@ const hash = (x, z, k) => {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 };
 
+// TASK_SPEED: index.html may already have roofs.json in flight (window.__dl);
+// structures.js reads the same file for the village roofs.
+const loadRoofsJson = async () => {
+  const dl = window.__dl;
+  const pre = dl ? (dl['assets/roofs.json'] !== undefined ? dl['assets/roofs.json'] : dl[new URL('assets/roofs.json', location.href).href]) : undefined;
+  if (pre !== undefined) {
+    const b = await pre;
+    if (!b) throw new Error('assets/roofs.json: unavailable');
+    return JSON.parse(new TextDecoder().decode(b));
+  }
+  return (await fetch('assets/roofs.json')).json();
+};
+
 export async function outerHouses(terrain, mat, colour = false) {
-  const a = await (await fetch('assets/houses_outer.json')).json();
+  // TASK_SPEED: index.html may already have houses_outer.json in flight
+  // (grey.js reads the same file for the far-ring plots); fall back to the
+  // plain fetch when the page did not prefetch it.
+  let a;
+  {
+    const dl = window.__dl;
+    const pre = dl ? (dl['assets/houses_outer.json'] !== undefined ? dl['assets/houses_outer.json'] : dl[new URL('assets/houses_outer.json', location.href).href]) : undefined;
+    if (pre !== undefined) {
+      const b = await pre;
+      if (!b) throw new Error('assets/houses_outer.json: unavailable');
+      a = JSON.parse(new TextDecoder().decode(b));
+    } else a = await (await fetch('assets/houses_outer.json')).json();
+  }
   const ok = a.filter((h) => terrain.height(h[0], h[1]) > 0.6);
   let lab = null;
   try { lab = await import('../../lab_in/homes.js'); } catch (e) {
@@ -41,7 +66,7 @@ export async function outerHouses(terrain, mat, colour = false) {
   let roofPool = null;
   if (colour) {
     try {
-      const roofs = (await (await fetch('assets/roofs.json')).json()).roofs;
+      const roofs = (await loadRoofsJson()).roofs;
       if (Array.isArray(roofs)) roofPool = roofs.filter((rr) => rr.veg <= 0.6 && Array.isArray(rr.rgb) && rr.rgb.length === 3);
     } catch (e) { console.warn(`[outer] ${e.message} - outer roofs stay dark`); }
   }
@@ -206,7 +231,7 @@ async function simpleHouses(ok, terrain, mat, colour) {
   // the same hash and palette weights as the village (structures.js)
   let roofPool = null;
   try {
-    const roofs = (await (await fetch('assets/roofs.json')).json()).roofs;
+    const roofs = (await loadRoofsJson()).roofs;
     if (Array.isArray(roofs)) roofPool = roofs.filter((rr) => rr.veg <= 0.6 && Array.isArray(rr.rgb) && rr.rgb.length === 3);
   } catch (e) { console.warn(`[outer] ${e.message} - outer roofs stay dark`); }
   const cm = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, side: THREE.DoubleSide });

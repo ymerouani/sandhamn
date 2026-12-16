@@ -8,7 +8,7 @@ import { outerHouses } from '../lib/outerhouses.js';
 import { loadHero } from './hero.js';
 const canvas = document.createElement('canvas'); document.body.appendChild(canvas);
 canvas.style.cssText = 'width:100vw;height:100vh';
-const r = new THREE.WebGLRenderer({ canvas, antialias: true });
+const r = new THREE.WebGLRenderer({ canvas, antialias: true }); r.debug.checkShaderErrors = false;   /* SPEED: the check stalls the page while each shader links */
 r.setPixelRatio(Math.min(devicePixelRatio, 1.5)); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
 r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.0;
 const scene = new THREE.Scene(); scene.background = new THREE.Color('#c9d3d8'); scene.fog = new THREE.Fog('#c9d3d8', 1800, 8000);
@@ -74,8 +74,13 @@ const SEA_Y = 0.2;
 // load starts here, is awaited where structures must know which buildings to
 // leave out of the merge (only a LOADED GLB drops its old house, 3 + 6), and
 // the models themselves mount after the buildings and the boats below.
+// TASK_SPEED: per-step build timing on the console — loadtime.mjs prints it,
+// the other modules log their own milliseconds the same way.
+const SPEED_T0 = performance.now(); let SPEED_LAST = SPEED_T0;
+const speedPh = (name) => { const n = performance.now(); console.log(`[speed] ${name}: +${(n - SPEED_LAST).toFixed(0)} ms (total ${(n - SPEED_T0).toFixed(0)} ms)`); SPEED_LAST = n; };
 const heroPrep = loadHero();
 const terrain = await createTerrain({ quality: 'high', seaCover: SEA_Y });
+speedPh('terrain'); window.__boot?.phase(1);
 if (LOOK) {
   const gIn = flatGround(terrain.ground.inTex, terrain.ground.inRect);
   const gOut = flatGround(terrain.ground.outTex, terrain.ground.outRect);
@@ -88,9 +93,12 @@ terrain.group.traverse((o) => { if (o.isMesh) o.castShadow = false; }); scene.ad
 // READY undefined. Everything slower mounts here instead, one await at a
 // time, and each mount re-arms the shadow map — the rect refreshes only
 // while the camera moves, and in a still capture it never does (GREY.md K).
-(async () => {
-  const hero = await heroPrep;
-  const st = await createStructures({ terrain, heroSkip: hero.skipIndices });
+// TASK_SPEED round 2: the boot promise — ui.js releases __ready on it, so the
+// flag means the island AND the layers are drawn (the fps and lights-up tests
+// measure a settled scene); a boot error warns and still resolves it.
+window.__builtP = (async () => {
+  const hero = await heroPrep; speedPh('hero models');
+  const st = await createStructures({ terrain, heroSkip: hero.skipIndices }); speedPh('structures');
   // GREY.md (owner v4): windows, doors and trim must not vanish into one
   // clay colour — the lab parts hand their material key over as the mesh
   // pick, and every key gets its tone: wall light, roof mid grey, glass
@@ -143,18 +151,18 @@ terrain.group.traverse((o) => { if (o.isMesh) o.castShadow = false; }); scene.ad
   // one white box (owner v4 four tones, judge ferry fault 4).
   let bgroup = null;
   try { const b = await createBoats({ terrain, water: null, bobMoored: false, harbour: st.harbour, ferryBerth: st.ferryBerth, harbourGroup: st.harbourGroup }); set(b.group, (o) => (CLAY[o.userData.pick] ? clayPick(o.userData.pick) : M.boat)); scene.add(b.group); bgroup = b.group; } catch (e) { console.warn('boats', e.message); }
-  r.shadowMap.needsUpdate = true;
+  r.shadowMap.needsUpdate = true; speedPh('boats'); window.__boot?.phase(2);
   // the hero models mount after the buildings and the boats exist
   // (TASK_HERO): the village merged without the replaced indices already,
   // and the old ship can now give up its berth to the hero ferry.
   hero.mount({ scene, boatsGroup: bgroup });
   r.shadowMap.needsUpdate = true;
-  await treeBuild();
-  scene.add(await outerHouses(terrain, M.house, LOOK));
+  await treeBuild(); speedPh('trees');
+  scene.add(await outerHouses(terrain, M.house, LOOK)); speedPh('outer houses'); window.__boot?.phase(3);
   r.shadowMap.needsUpdate = true;
   if (false && Q.get('walk')) { if (Q.has('x')) { p.x = +Q.get('x'); p.z = +Q.get('z'); yaw = +Q.get('yaw'); } stand(p.x, p.z); flip(); }
   r.shadowMap.needsUpdate = true;
-})().then(() => { window.__built = true; });
+})().catch((e) => { console.warn('[boot] island build stopped:', e); }).then(() => { window.__built = true; });
   // __built = the whole scene is mounted; __ready is only the FIRST frame
   // (terrain). The 8 s build above runs in long sync chunks that stop the rAF
   // loop, so a key test started on __ready holds keys against the loader, not
@@ -219,8 +227,21 @@ if (Q.get('trees') !== '0') {
 // InstancedMesh per family-and-variant (trunk + crown in one geometry, two
 // material groups). Nothing inside a house, on a road, on a jetty or in the
 // sea. The outer ring stays a cheap cone backdrop, as before.
-const load = async (u) => new Float32Array(await (await fetch(u)).arrayBuffer());
-const [ti, to] = [await load('assets/trees_inner.bin'), await load('assets/trees_outer.bin')];
+// TASK_SPEED: index.html may already have the bins in flight (window.__dl);
+// when it has not, the two bins download in parallel instead of one after
+// the other. A null prefetch resolves like a failed fetch (throw, as before).
+const earlyBuf = (u) => {
+  const dl = window.__dl;
+  return dl ? (dl[u] !== undefined ? dl[u] : dl[new URL(u, location.href).href]) : undefined;
+};
+const load = async (u) => {
+  const pre = earlyBuf(u);
+  const b = pre !== undefined ? await pre : await (await fetch(u)).arrayBuffer();
+  if (!b) throw new Error(`${u}: unavailable`);
+  return new Float32Array(b);
+};
+const [ti, to] = await Promise.all([load('assets/trees_inner.bin'), load('assets/trees_outer.bin')]);
+await globalThis.__yield?.();
 const hash2 = (x, z, k) => {
   let h = Math.imul(x | 0, 374761393) ^ Math.imul(z | 0, 668265263) ^ Math.imul(k | 0, 1274126177);
   h = Math.imul(h ^ (h >>> 13), 1274126177);
@@ -298,19 +319,49 @@ const leafyGeo = (v) => {
 };
 const FAMILIES = [[pineGeo, M.pine], [spruceGeo, M.pine], [leafyGeo, M.leaf]];
 const TREE_BINS = FAMILIES.map((f) => Array.from({ length: 5 }, (_, v) => f[0](v)));
+// TASK_SPEED: the planting tests below used to scan EVERY footprint ring,
+// jetty segment and road segment for EVERY tree candidate (candidates x
+// obstacles). One uniform 16 m bucket grid replaces the scans: every obstacle
+// is stored in each cell its full reach overlaps (the clearLand pad, the
+// segment half-width included), a query reads the single cell of the point
+// and the ORIGINAL predicates run unchanged on the few items that land there.
+// An obstacle within reach of a point always lands in that point's cell, so
+// the answer is identical — the same trees in the same gaps, in a fraction
+// of the time. (The global wallAt below stays untouched for the walker.)
+const TCELL = 16, TKEY = (ix, iz) => ix * 100000 + iz;
+const tbuck = new Map();
+const tput = (x0, z0, x1, z1, item) => {
+  for (let ix = Math.floor(x0 / TCELL); ix <= Math.floor(x1 / TCELL); ix++)
+    for (let iz = Math.floor(z0 / TCELL); iz <= Math.floor(z1 / TCELL); iz++) {
+      const k = TKEY(ix, iz);
+      let a = tbuck.get(k); if (!a) tbuck.set(k, a = []);
+      a.push(item);
+    }
+};
+const TEMPTY = [];
+const tcell = (x, z) => tbuck.get(TKEY(Math.floor(x / TCELL), Math.floor(z / TCELL))) || TEMPTY;
+for (const f of FP) tput(f.x0 - 0.6, f.z0 - 0.6, f.x1 + 0.6, f.z1 + 0.6, f);   // clearLand is only ever called with pad 0.6
+for (const s of JSEG) { const r = s[4] + 0.6; tput(Math.min(s[0], s[2]) - r, Math.min(s[1], s[3]) - r, Math.max(s[0], s[2]) + r, Math.max(s[1], s[3]) + r, s); }
+for (const s of RSEG) { const r = s[4] + 0.6; tput(Math.min(s[0], s[2]) - r, Math.min(s[1], s[3]) - r, Math.max(s[0], s[2]) + r, Math.max(s[1], s[3]) + r, s); }
+// wall distance to one ring's edges only (the original per-ring half of the test)
+const wallNear = (r, x, z, reach) => {
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) if (dseg(x, z, r[j][0], r[j][1], r[i][0], r[i][1]) < reach) return true;
+  return false;
+};
 const clearLand = (x, z, pad) => {
   if (!dryAt(x, z)) return false;                       // never in the sea
-  for (const f of FP) {
-    if (x >= f.x0 - pad && x <= f.x1 + pad && z >= f.z0 - pad && z <= f.z1 + pad
-      && (inRing(f.r, x, z) || wallAt(x, z, pad * 0.8))) return false;
+  for (const it of tcell(x, z)) {
+    if (it.r) {                                         // a house footprint
+      if (x >= it.x0 - pad && x <= it.x1 + pad && z >= it.z0 - pad && z <= it.z1 + pad
+        && (inRing(it.r, x, z) || wallNear(it.r, x, z, pad * 0.8))) return false;
+    } else if (dseg(x, z, it[0], it[1], it[2], it[3]) < it[4] + pad) return false;   // jetty or road segment
   }
-  for (const s of JSEG) if (dseg(x, z, s[0], s[1], s[2], s[3]) < s[4] + pad) return false;
-  for (const s of RSEG) if (dseg(x, z, s[0], s[1], s[2], s[3]) < s[4] + pad) return false;
   return true;
 };
 const TR = Array.from({ length: 15 }, () => []);
 let nIn = 0;
 for (let i = 0; i < ti.length; i += 6) {
+  if (i && i % 24576 === 0) await globalThis.__yield?.();   // TASK_SPEED: yield inside the inner planting loop
   const x = ti[i], z = ti[i + 2]; let t = ti[i + 5] | 0; if (t === 1 && hash2(Math.round(x), Math.round(z), 3) > 0.06) t = 0;   // Sandon is mostly pine forest; the data cannot tell pine from spruce
  
   if (t > 2) continue;                                  // 3: bush, no shape here
@@ -324,15 +375,42 @@ for (let i = 0; i < ti.length; i += 6) {
   TR[t * 5 + v].push([x, terrain.height(x, z) - 0.15, z, w, h, w, hash2(kx, kz, 7) * 6.283]);
   nIn++;
 }
+await globalThis.__yield?.();               // TASK_SPEED: yield before the 112k-candidate far loop
 const far = [];
 const solid = (x, z) => { for (const [a, b] of [[0, 0], [9, 0], [-9, 0], [0, 9], [0, -9]]) if (terrain.height(x + a, z + b) < 0.7) return false; return true; };   // no tree in the sea
 // 16 Dec (owner): the far ring stood inside the summer houses and was far
 // denser than the village front. Keep about one tree in three, and none on a
 // summer-house plot (house centre + half its diagonal + 6 m garden).
-const OH = (await (await fetch('assets/houses_outer.json')).json()).map((h) => [h[0], h[1], (Math.min(Math.hypot(h[2], h[3]) / 2, 30) + 6) ** 2]);
-const onPlot = (x, z) => OH.some((h) => (x - h[0]) ** 2 + (z - h[1]) ** 2 < h[2]);
+const OHj = await (async () => {
+  const pre = earlyBuf('assets/houses_outer.json');
+  const b = pre !== undefined ? await pre : await (await fetch('assets/houses_outer.json')).arrayBuffer();
+  if (!b) throw new Error('assets/houses_outer.json: unavailable');
+  return JSON.parse(new TextDecoder().decode(b));
+})();
+const OH = OHj.map((h) => [h[0], h[1], (Math.min(Math.hypot(h[2], h[3]) / 2, 30) + 6) ** 2]);
+// TASK_SPEED: onPlot used to test every candidate against every plot; the
+// plots join a bucket grid on their true radius, so a query reads one cell
+// and runs the same squared-distance test on the few plots that land there.
+const obuck = new Map();
+for (const h of OH) {
+  const rad = Math.sqrt(h[2]);
+  for (let ix = Math.floor((h[0] - rad) / TCELL); ix <= Math.floor((h[0] + rad) / TCELL); ix++)
+    for (let iz = Math.floor((h[1] - rad) / TCELL); iz <= Math.floor((h[1] + rad) / TCELL); iz++) {
+      const k = TKEY(ix, iz);
+      let a = obuck.get(k); if (!a) obuck.set(k, a = []);
+      a.push(h);
+    }
+}
+const onPlot = (x, z) => {
+  const a = obuck.get(TKEY(Math.floor(x / TCELL), Math.floor(z / TCELL)));
+  if (!a) return false;
+  return a.some((h) => (x - h[0]) ** 2 + (z - h[1]) ** 2 < h[2]);
+};
 const FAR_KEEP = 0.34;
-for (let i = 0; i < to.length; i += 6) { const x = to[i], z = to[i + 2]; if (hash2(Math.round(x * 2), Math.round(z * 2), 11) > FAR_KEEP) continue; if (x * x + z * z < 2700 * 2700 && solid(x, z) && !onPlot(x, z)) far.push([x, terrain.height(x, z) - 1, z, 2.6, to[i + 3], 2.6]); }
+for (let i = 0; i < to.length; i += 6) {
+  if (i && i % 49152 === 0) await globalThis.__yield?.();   // TASK_SPEED: yield inside the 112k-candidate far loop
+  const x = to[i], z = to[i + 2]; if (hash2(Math.round(x * 2), Math.round(z * 2), 11) > FAR_KEEP) continue; if (x * x + z * z < 2700 * 2700 && solid(x, z) && !onPlot(x, z)) far.push([x, terrain.height(x, z) - 1, z, 2.6, to[i + 3], 2.6]);
+}
 const inst = (g, m, a, sh) => {
   const k = new THREE.InstancedMesh(g, m, a.length), q = new THREE.Matrix4();
   a.forEach((p, i) => k.setMatrixAt(i, q.makeScale(p[3], p[4], p[5]).setPosition(p[0], p[1], p[2])));
@@ -515,7 +593,9 @@ let statN = 0, statT = performance.now();
       if (R !== prev.R) { sc.left = sc.bottom = -R; sc.right = sc.top = R; sc.far = R * 3.4; sc.updateProjectionMatrix(); }
       r.shadowMap.needsUpdate = true;
     } }
-  terrain.update(camera); r.render(scene, camera); window.__ready = true; window.__cam = cam;
+  // SPEED: no drawing while the island is still being built (the loading picture
+  // covers the page); each half-built frame cost the build time.
+  if (window.__built) { terrain.update(camera); r.render(scene, camera); window.__ready = true; window.__cam = cam; }
   statN++;
   if (now - statT >= 5000) {
     console.log(`STATS fps=${(statN * 1000 / (now - statT)).toFixed(0)} ` +

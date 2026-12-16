@@ -14,8 +14,109 @@
   }
 }
 </script>
+<!-- TASK_SPEED round 2: the modules the build imports deep inside it (the
+     house, landmark, hotel and harbour libs, the boat lib, the GLB loader
+     with its SkeletonUtils dependency, the fleet SimplifyModifier with its
+     meshopt decoder) start fetching at HTML parse time instead of seconds
+     later, behind the terrain and the hero parse. modulepreload fetches and
+     compiles only — evaluation still happens at the import() — so behaviour
+     and warnings are unchanged. -->
+<link rel="modulepreload" href="./src_island/lib/houses.js">
+<link rel="modulepreload" href="./src_island/lib/jetty.js">
+<link rel="modulepreload" href="./src_island/lib/util.js">
+<link rel="modulepreload" href="./src_island/lib/shore.js">
+<link rel="modulepreload" href="./src_island/lib/props.js">
+<link rel="modulepreload" href="./src_island/lib/boats.js">
+<link rel="modulepreload" href="./lab_in/homes.js">
+<link rel="modulepreload" href="./lab_in/landmarks.js">
+<link rel="modulepreload" href="./lab_in/hotel.js">
+<link rel="modulepreload" href="./lab_in/harbour.js">
+<link rel="modulepreload" href="./node_modules/three/examples/jsm/loaders/GLTFLoader.js">
+<link rel="modulepreload" href="./node_modules/three/examples/jsm/modifiers/SimplifyModifier.js">
+<script>
+// TASK_SPEED: the heavy downloads start while this page is still parsing, so
+// they land during the module load and the terrain build instead of gating
+// the build steps that need them seconds later (the hero GLBs and the tree
+// bins used to be fetched one after another, deep inside the build). The
+// modules pick these promises up via window.__dl and fall back to fetching
+// themselves when a key is missing (island_only.html and the other island
+// pages never define __dl). A failed prefetch resolves to null; every
+// consumer treats null exactly like a failed fetch did. trees=0 (the
+// automatic test) skips the tree bins, which that page never reads.
+window.__dl = (() => {
+  const files = [
+    'assets/models/hero/hotell.glb', 'assets/models/hero/tullhus.glb', 'assets/models/hero/ferry.glb',
+    'assets/models/dalaro.glb', 'assets/houses_outer.json', 'assets/roofs.json',
+    'models/yacht.glb', 'models/daycruiser.glb', 'models/openboat.glb', 'models/rib.glb',
+    // TASK_SPEED round 2: the five files the build fetches mid-stall (the
+    // village data, the deck/route data, the quay truth and the water mask)
+    // join the parallel burst — every consumer picks them up via __dl and
+    // falls back to fetching itself when the key is missing.
+    'assets/buildings.json', 'assets/lines.json', 'assets/boats.json',
+    'assets/QUAYS_TRUE.json', 'assets/water_inner.png',
+  ];
+  if (new URLSearchParams(location.search).get('trees') !== '0') files.push('assets/trees_outer.bin', 'assets/trees_inner.bin');
+  const dl = {};
+  for (const rel of files) {
+    const abs = new URL(rel, location.href).href;
+    const p = fetch(abs).then((r) => (r.ok ? r.arrayBuffer() : null), () => null).catch(() => null);
+    dl[rel] = p; dl[abs] = p;
+  }
+  return dl;
+})();
+</script>
 </head>
 <body>
+<!-- loading screen: picture, progress bar, step and time left. The bar moves by
+     a transform transition, so it keeps going while the build holds the main
+     thread. grey.js calls __boot.phase(n) after each step, ui.js __boot.done(). -->
+<style>
+#boot{position:fixed;inset:0;z-index:1000;background:#1f4a50 url("./assets/boot.jpg") center/cover;display:flex;align-items:flex-end;justify-content:center}
+#boot>div{margin-bottom:10vh;width:min(440px,88vw);box-sizing:border-box;background:rgba(250,248,242,.96);color:#1c2b33;border-radius:16px;padding:22px 26px;font:400 15px/1.45 system-ui,sans-serif;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.25)}
+#boot b{display:block;font-size:22px}
+#boot-bar-box{height:14px;margin:16px 0 8px;border-radius:7px;background:#d8d2c2;overflow:hidden}
+#boot-bar{height:100%;background:#1f6f78;transform-origin:0 50%;transform:scaleX(0);will-change:transform}
+#boot-time{font-size:19px;font-weight:600;margin:10px 0 0}
+#boot p{margin:12px 0 0}
+</style>
+<div id="boot" role="status"><div>
+  <b>Sandhamn byggs upp</b>
+  <div id="boot-bar-box"><div id="boot-bar"></div></div>
+  <div id="boot-step">Steg 1 av 4: filerna hämtas och marken formas</div>
+  <div id="boot-time">ungefär 20 sekunder kvar</div>
+  <p>Låt fliken vara öppen. När ön syns: slå på ett lager och klicka på det som lyser.</p>
+</div></div>
+<script>
+// a pause that lets the screen repaint and is not slowed in a hidden tab
+window.__yield = () => new Promise((res) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); res(); }; c.port2.postMessage(0); });
+window.__boot = (() => {
+  // [step text, share of the whole time that has passed when the step ends]
+  const STEPS = [['filerna hämtas och marken formas', 0.36], ['husen och hamnen byggs', 0.84], ['träden och öns utkant', 0.95], ['ön ritas upp', 1]];
+  const $ = (id) => document.getElementById(id), t0 = performance.now();
+  let saved = 0; try { saved = +localStorage.getItem('bootSeconds') || 0; } catch { /* private mode */ }
+  let total = saved || 20, i = 0;
+  const passed = () => (performance.now() - t0) / 1000;
+  function move() {
+    const bar = $('boot-bar'); if (!bar) return;
+    const end = STEPS[i][1];
+    $('boot-step').textContent = `Steg ${i + 1} av ${STEPS.length}: ${STEPS[i][0]}`;
+    bar.getBoundingClientRect();
+    bar.style.transition = `transform ${Math.max(0.6, total * end - passed())}s linear`;
+    bar.style.transform = `scaleX(${end * 0.98})`;
+  }
+  function tell() {
+    const el = $('boot-time'); if (!el) return;
+    const left = Math.round(total - passed());
+    el.textContent = left > 1 ? `ungefär ${left} sekunder kvar` : 'strax klart …';
+  }
+  move(); tell();
+  const iv = setInterval(tell, 500);
+  return {
+    phase(n) { if (n <= i) return; total = (total + passed() / STEPS[n - 1][1]) / 2; i = n; move(); tell(); },
+    done() { clearInterval(iv); try { localStorage.setItem('bootSeconds', Math.round(passed())); } catch { /* */ } $('boot')?.remove(); },
+  };
+})();
+</script>
 <script type="module" src="./src_island/scene/grey.js"></script>
 <script type="module" src="./ui.js"></script>
 </body>

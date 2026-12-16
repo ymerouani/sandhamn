@@ -308,7 +308,17 @@ void main(){ if(uTime<vT) discard;
 export async function createLayers({ island, data }) {
   const { scene, camera, renderer, terrain, controls, surface: surfRaw } = island;
   let buildings = [];
-  try { buildings = await (await fetch('assets/buildings.json')).json(); } catch { /* no buildings */ }
+  // TASK_SPEED round 2: buildings.json may already be in flight (window.__dl);
+  // a failed prefetch leaves buildings empty exactly like a failed fetch did.
+  try {
+    const bdl = window.__dl;
+    const bpre = bdl ? (bdl['assets/buildings.json'] !== undefined ? bdl['assets/buildings.json'] : bdl[new URL('assets/buildings.json', location.href).href]) : undefined;
+    if (bpre !== undefined) {
+      const bbuf = await bpre;
+      if (!bbuf) throw new Error('buildings.json: prefetch failed');
+      buildings = JSON.parse(new TextDecoder().decode(bbuf));
+    } else buildings = await (await fetch('assets/buildings.json')).json();
+  } catch { /* no buildings */ }
 
   const layers = new Map();                              // id -> L
   const onHover = [], onClick = [];

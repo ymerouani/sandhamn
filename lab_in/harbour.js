@@ -1319,7 +1319,17 @@ async function loadBoatModels() {
   const files = { yacht: 'yacht.glb', daycruiser: 'daycruiser.glb', open: 'openboat.glb', rib: 'rib.glb' };
   const out = {};
   await Promise.all(Object.entries(files).map(async ([type, f]) => {
-    const gltf = await loader.loadAsync(new URL(`../models/${f}`, import.meta.url).href);
+    const url = new URL(`../models/${f}`, import.meta.url).href;
+    // TASK_SPEED: index.html may already have the fleet in flight; a failed
+    // prefetch rejects here exactly like a failed loadAsync did (the harbour
+    // catch in structures.js keeps its old behaviour).
+    const pre = window.__dl ? window.__dl[url] : undefined;
+    let gltf;
+    if (pre !== undefined) {
+      const b = await pre;
+      if (!b) throw new Error(`${url}: prefetch failed`);
+      gltf = await loader.parseAsync(b, '');
+    } else gltf = await loader.loadAsync(url);
     const root = gltf.scene;
     const byMat = new Map(), mats = {};
     const hull = [];
@@ -1665,12 +1675,26 @@ function buildShore(bag, height, isWater, blocks, R) {
 export async function createHarbour({ height, isWater, area, ship2 = false, ferry = false } = {}) {
   const t0 = performance.now();
   const A = area || { x0: -480, z0: -420, x1: 480, z1: 340 };
+  // TASK_SPEED round 2: the three data files may already be in flight
+  // (window.__dl); a failed prefetch rejects exactly like a failed fetch did
+  // (the harbour catch in structures.js keeps its old behaviour).
+  const dataJSON = (rel) => {
+    const url = new URL(rel, import.meta.url).href;
+    const dl = window.__dl;
+    const pre = dl ? dl[url] : undefined;
+    if (pre !== undefined) return pre.then((b) => {
+      if (!b) throw new Error(`${url}: prefetch failed`);
+      return JSON.parse(new TextDecoder().decode(b));
+    });
+    return fetch(url).then((r) => r.json());
+  };
   const [lines, boats, TRUE] = await Promise.all([
-    fetch(new URL('../assets/lines.json', import.meta.url).href).then((r) => r.json()),
-    fetch(new URL('../assets/boats.json', import.meta.url).href).then((r) => r.json()),
-    fetch(new URL('../assets/QUAYS_TRUE.json', import.meta.url).href).then((r) => r.json()),
+    dataJSON('../assets/lines.json'),
+    dataJSON('../assets/boats.json'),
+    dataJSON('../assets/QUAYS_TRUE.json'),
   ]);
   const models = await loadBoatModels();
+  await globalThis.__yield?.();   // TASK_SPEED: fleet parsed; yield before the quay build
   const R = rng(0x5ad1c);
   const bag = new Bag();
   const inA = (x, z) => x >= A.x0 - 10 && x <= A.x1 + 10 && z >= A.z0 - 10 && z <= A.z1 + 10;
@@ -1716,7 +1740,9 @@ export async function createHarbour({ height, isWater, area, ship2 = false, ferr
     addQuayRing(p.ring, top);
   };
   const quayById = {};
+  let quayN = 0;
   for (const p of TRUE.polygons) {
+    if (++quayN % 3 === 0) await globalThis.__yield?.();   // TASK_SPEED: yield inside the quay build
     quayById[p.id] = p;
     if (p.id === 'steamboat_quay') {
       buildFerryQuay(bag, p, R, height, isWater);
@@ -1798,6 +1824,7 @@ export async function createHarbour({ height, isWater, area, ship2 = false, ferr
     addBlockLine(path, 3);
   });
 
+  await globalThis.__yield?.();   // TASK_SPEED: yield between harbour build steps
   // ---- gangways from land (quay/band edge) to each pontoon head
   for (const pn of pontoons) {
     if (quayTops.some(({ ring }) => ptInPoly(pn.start[0], pn.start[1], ring))) continue;
@@ -1818,6 +1845,7 @@ export async function createHarbour({ height, isWater, area, ship2 = false, ferr
     if (bd < 8 * 8 && bp) gangway(bag, bp[0], bp[1], bt, pn.start[0], pn.start[1], pn.P.yD, R);
   }
 
+  await globalThis.__yield?.();   // TASK_SPEED: yield between harbour build steps
   // ---- harbour life on the TRUE quays + the parasol deck tables
   buildLife(bag, TRUE, R, isWater, height);
   const deckPoly = quayById.parasol_deck;
@@ -1858,6 +1886,7 @@ export async function createHarbour({ height, isWater, area, ship2 = false, ferr
   // on a generated berth, never buried, never free in the fairway.
   const list = gen.list;
   const hullA = [bowX, bowZc], hullB = [fx0 - nX * 18.15, fz0 - nZ * 18.15];
+  await globalThis.__yield?.();   // TASK_SPEED: yield between harbour build steps
   boats.forEach((b, i) => {
     if (b.onLand || !inA(b.x, b.z)) return;
     if (segDist(b.x, b.z, hullA, hullB) < 16.2) return; // clear water for the ferry

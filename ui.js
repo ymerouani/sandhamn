@@ -434,5 +434,20 @@ else if (params.get('cam') === 'village') island.controls.setView('hero');
   await raf(); await raf();                             // requested layers drawn ≥1 frame — programs
   try { island.renderer.compile(island.scene, island.camera); } catch { /* link NOW, */ }  // not inside the
   await new Promise((r) => setTimeout(r, 1800));        // test's fps window — then fly-in, cascade
+  // TASK_SPEED round 2: and the WHOLE island mounted. The build now yields to
+  // the browser between its steps, so the chain above can finish while the
+  // village, the harbour and the boats are still mounting — releasing there
+  // would hand the fps and lights-up tests a half-built island (both were
+  // written against a settled scene). __builtP is grey.js's boot promise: it
+  // resolves when the last mount is done, an error included (the scene then
+  // stays as complete as it got, and the console warning replaces the old
+  // unhandled rejection). The poll is only a fallback for a grey.js that does
+  // not define it.
+  await (window.__builtP || new Promise((res) => {
+    const chk = () => (window.__built ? res() : setTimeout(chk, 50));
+    chk();
+  }));
+  await raf(); await raf();                             // the first real frames (shaders, uploads)
+  window.__boot?.done();
   readyOK = true;                                       // and the shadow rect settle before release
 }

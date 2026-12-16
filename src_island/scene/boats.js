@@ -130,6 +130,15 @@ function mergeNode(node, mat) {
 const boatMatMerged = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true });
 
 async function fetchJSON(url) {
+  // TASK_SPEED round 2: index.html may already have this file in flight
+  // (window.__dl); a failed prefetch throws exactly like a failed fetch did.
+  const dl = window.__dl;
+  const pre = dl ? (dl[url] !== undefined ? dl[url] : dl[new URL(url, location.href).href]) : undefined;
+  if (pre !== undefined) {
+    const b = await pre;
+    if (!b) throw new Error(`${url}: HTTP prefetch failed`);
+    return JSON.parse(new TextDecoder().decode(b));
+  }
   const r = await fetch(url);
   if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
   return r.json();
@@ -194,13 +203,18 @@ export async function createBoats({ terrain = null, water = null, quality = 'hig
   const wantFerry = ferry !== undefined ? !!ferry : qp?.get('ferry') === '1';
 
   let boats = null, lines = null;
-  try { boats = await fetchJSON('assets/boats.json'); } catch (e) { console.warn(`[boats] ${e.message} — no moored boats`); }
+  // TASK_SPEED: both data files and the lib start downloading together
+  // instead of one after another; the warnings stay exactly as they were.
+  const bP = fetchJSON('assets/boats.json');
+  const lP = fetchJSON('assets/lines.json');
+  const libP = import('../lib/boats.js')
+    .then((m) => m, (e) => { console.warn(`[boats] src/lib/boats.js unavailable: ${e.message}`); return null; });
+  try { boats = await bP; } catch (e) { console.warn(`[boats] ${e.message} — no moored boats`); }
   // the mapped decks: for the mooring clearance here, and for the ferry
   // berth when ?ferry=1 asks for the loop
-  try { lines = await fetchJSON('assets/lines.json'); } catch (e) { console.warn(`[boats] ${e.message} — no decks to clear`); }
+  try { lines = await lP; } catch (e) { console.warn(`[boats] ${e.message} — no decks to clear`); }
 
-  const lib = await import('../lib/boats.js')
-    .then((m) => m, (e) => { console.warn(`[boats] src/lib/boats.js unavailable: ${e.message}`); return null; });
+  const lib = await libP;
   const bob = lib ? lib.bob : bobFallback;
   const lmats = lib ? lib.boatMaterials() : null;
   const fm = lmats ? null : {
@@ -423,9 +437,10 @@ export async function createBoats({ terrain = null, water = null, quality = 'hig
   }
   const afloatRecs = [];
   if (boats && boats.length) {
-    const hauledList = [];
-    for (let i = 0; i < boats.length; i++) {
-      const rec = boats[i];
+      const hauledList = [];
+      for (let i = 0; i < boats.length; i++) {
+        if (i && i % 32 === 0) await globalThis.__yield?.();   // TASK_SPEED: yield inside the moored-boat loop
+        const rec = boats[i];
       if (typeof rec.x !== 'number' || typeof rec.z !== 'number') continue;
       if (Math.abs(rec.x) > HALF || Math.abs(rec.z) > HALF) continue;   // inner box only
       // GREY.md 23:50: "every pier must have moored boats again ... keep
@@ -549,7 +564,14 @@ export async function createBoats({ terrain = null, water = null, quality = 'hig
     let hull = null;                            // { node, L, W } bow at +Z
     try {
       const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
-      let node = (await new GLTFLoader().loadAsync('assets/models/dalaro.glb')).scene;
+      // TASK_SPEED: index.html may already have dalaro.glb in flight
+      const dpre = window.__dl ? window.__dl['assets/models/dalaro.glb'] : undefined;
+      let node;
+      if (dpre !== undefined) {
+        const db = await dpre;
+        if (!db) throw new Error('assets/models/dalaro.glb: prefetch failed');
+        node = (await new GLTFLoader().parseAsync(db, '')).scene;
+      } else node = (await new GLTFLoader().loadAsync('assets/models/dalaro.glb')).scene;
       let box = new THREE.Box3().setFromObject(node);
       let sz = box.getSize(new THREE.Vector3());
       if (sz.y >= sz.x && sz.y >= sz.z) {       // length still local +Y:

@@ -92,6 +92,14 @@ function hash(x, z, k) {
 }
 
 async function fetchJSON(url) {
+  // TASK_SPEED: index.html may already have this file in flight (window.__dl)
+  const dl = window.__dl;
+  const pre = dl ? (dl[url] !== undefined ? dl[url] : dl[new URL(url, location.href).href]) : undefined;
+  if (pre !== undefined) {
+    const b = await pre;
+    if (!b) throw new Error(`${url}: HTTP prefetch failed`);
+    return JSON.parse(new TextDecoder().decode(b));
+  }
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
   return res.json();
@@ -606,14 +614,20 @@ export async function createStructures({ terrain, quality = 'high', heroSkip = n
   ]);
 
   let buildings = null, lines = null;
-  try { buildings = await fetchJSON('assets/buildings.json'); } catch (e) { console.warn(`[structures] ${e.message} — no houses`); }
-  try { lines = await fetchJSON('assets/lines.json'); } catch (e) { console.warn(`[structures] ${e.message} — no jetties or roads`); }
+  // TASK_SPEED: the data files download in parallel (roofs in colour mode
+  // only, as before); every check and warning below stays exactly as it was.
+  const bP = fetchJSON('assets/buildings.json');
+  const lP = fetchJSON('assets/lines.json');
+  const rP = colour ? fetchJSON('assets/roofs.json') : null;
+  if (rP) rP.catch(() => { /* awaited below only when it matters; an unused failure stays quiet, as before */ });
+  try { buildings = await bP; } catch (e) { console.warn(`[structures] ${e.message} — no houses`); }
+  try { lines = await lP; } catch (e) { console.warn(`[structures] ${e.message} — no jetties or roads`); }
   // ?look=colour: the measured roof colour per building. roofs.json is in
   // the same order as buildings.json; veg over 0.6 is unreliable (tree
   // pixels over the roof) -> the tile colour. Grey mode never fetches it.
   if (colour && buildings) {
     try {
-      const rj = await fetchJSON('assets/roofs.json');
+      const rj = await rP;
       if (!Array.isArray(rj.roofs) || rj.roofs.length !== buildings.length) throw new Error(`roofs.json ${rj.roofs && rj.roofs.length} != ${buildings.length} buildings`);
       roofs = rj.roofs;
     } catch (e) { console.warn(`[structures] ${e.message} - roofs fall back to buildings.json`); }
@@ -668,9 +682,22 @@ export async function createStructures({ terrain, quality = 'high', heroSkip = n
   // straight-alpha-safe decode like the other modules (real alpha channel)
   let watIn = null;
   try {
-    const res = await fetch('assets/water_inner.png');
-    if (!res.ok) throw new Error(`structures: water_inner.png -> HTTP ${res.status}`);
-    const bmp = await createImageBitmap(await res.blob(), { premultiplyAlpha: 'none' });
+    // TASK_SPEED round 2: water_inner.png may already be in flight
+    // (window.__dl); a failed prefetch throws exactly like a failed fetch did
+    // (watIn stays null, houses are not cleared off the sea, as before).
+    const wdl = window.__dl;
+    const wpre = wdl ? (wdl['assets/water_inner.png'] !== undefined ? wdl['assets/water_inner.png'] : wdl[new URL('assets/water_inner.png', location.href).href]) : undefined;
+    let wblob;
+    if (wpre !== undefined) {
+      const wb = await wpre;
+      if (!wb) throw new Error('structures: water_inner.png -> prefetch failed');
+      wblob = new Blob([wb]);
+    } else {
+      const res = await fetch('assets/water_inner.png');
+      if (!res.ok) throw new Error(`structures: water_inner.png -> HTTP ${res.status}`);
+      wblob = await res.blob();
+    }
+    const bmp = await createImageBitmap(wblob, { premultiplyAlpha: 'none' });
     const cv = typeof OffscreenCanvas !== 'undefined'
       ? new OffscreenCanvas(bmp.width, bmp.height)
       : Object.assign(document.createElement('canvas'), { width: bmp.width, height: bmp.height });
@@ -909,7 +936,9 @@ export async function createStructures({ terrain, quality = 'high', heroSkip = n
       foundRecs.push({ ring, top: topY + 0.02, bot });
     };
     const acc = useLib ? null : makeAccum();
+    let houseN = 0;
     for (const h of hs) {
+      if (++houseN % 16 === 0) await globalThis.__yield?.();   // TASK_SPEED: yield inside the village bake
       // GREY.md 22: the Seglarhotell comes from lab_in/hotel.js — its own
       // origin (160, 51), real metres without k, base y = 0 set down on the
       // levelled pad of its building, in place of the landmark kit's barrack
@@ -1081,7 +1110,9 @@ export async function createStructures({ terrain, quality = 'high', heroSkip = n
     if (facadeRecs.length) {
       try {
         const accT = makeAccum(), accG = makeAccum();
+        let facN = 0;
         for (const rec of facadeRecs) {
+          if (++facN % 16 === 0) await globalThis.__yield?.();   // TASK_SPEED: yield inside the facade pass
           facadeWindows(rec, height, (x, y, z, nx, nz, tx, tz) => {
             emitWindow(accT, accG, x, y, z, nx, nz, tx, tz);
             stats.windows++;
@@ -1190,6 +1221,7 @@ export async function createStructures({ terrain, quality = 'high', heroSkip = n
     }
   }
 
+  await globalThis.__yield?.();                // TASK_SPEED: yield between build passes
   // =============================================================== jetties
   // entries whose every vertex is inside the inner box; decks at the data y
   const jettyRecs = [];
@@ -1522,6 +1554,7 @@ export async function createStructures({ terrain, quality = 'high', heroSkip = n
       stats.meshes++;
     }
   }
+  await globalThis.__yield?.();                // TASK_SPEED: yield between build passes
   // ================================================= GREY.md D: gardens ==
   // Fence/hedge lines, flagpoles and upturned boats. Placement rules and
   // hashes in the section header above; the tests that keep props off the
@@ -2065,6 +2098,7 @@ export async function createStructures({ terrain, quality = 'high', heroSkip = n
       (stats.berthMix ? `, ${stats.berthMix}` : '');
   }
 
+  await globalThis.__yield?.();                // TASK_SPEED: yield between build passes
   // ================================================================ shore
   // GREY.md G: exposed granite within about 14 m of the sea — rounded rock
   // slabs merged into ONE faceted mesh, hugging the drawn ground, never
@@ -2111,19 +2145,32 @@ export async function createStructures({ terrain, quality = 'high', heroSkip = n
       }
       return false;
     };
+    // SPEED: jetty and road segments filed in 16 m cells with their own reach,
+    // so a rock position is tested only against what can touch it (same answer)
+    const near = new Map();
+    const file = (x0, z0, x1, z1, rr) => {
+      for (let i = Math.floor((Math.min(x0, x1) - rr) / 16); i <= Math.floor((Math.max(x0, x1) + rr) / 16); i++) {
+        for (let k = Math.floor((Math.min(z0, z1) - rr) / 16); k <= Math.floor((Math.max(z0, z1) + rr) / 16); k++) {
+          const key = i * 100000 + k;
+          let a = near.get(key);
+          if (!a) near.set(key, a = []);
+          a.push([x0, z0, x1, z1, rr]);
+        }
+      }
+    };
+    for (const j of jettyRecs) {
+      const rr = j.width / 2 + 1.8;
+      for (let i = 1; i < j.path.length; i++) file(j.path[i - 1][0], j.path[i - 1][1], j.path[i][0], j.path[i][1], rr);
+    }
+    for (const s of roadSegs) file(s.x0, s.z0, s.x1, s.z1, s.half + 1.2);
     const blocked = (x, z) => {
       // inside the harbour the lab keeps the shore only where IT laid a
       // deck or a rock; elsewhere the seeded board granite stands again
       if (wantHarbour && (nearCell(hbDeck, x, z, 1) || nearCell(hbRock, x, z, 2))) return true;
       // and never under or against a house
       if (onHouse(x, z)) return true;
-      for (const j of jettyRecs) {
-        const rr = j.width / 2 + 1.8;
-        for (let i = 1; i < j.path.length; i++) {
-          if (dseg(x, z, j.path[i - 1][0], j.path[i - 1][1], j.path[i][0], j.path[i][1]) < rr) return true;
-        }
-      }
-      for (const s of roadSegs) if (dseg(x, z, s.x0, s.z0, s.x1, s.z1) < s.half + 1.2) return true;
+      const a = near.get(Math.floor(x / 16) * 100000 + Math.floor(z / 16));
+      if (a) for (const g of a) if (dseg(x, z, g[0], g[1], g[2], g[3]) < g[4]) return true;
       return false;
     };
     const sh = lib.shore.createShore({ height, onSea, blocked });

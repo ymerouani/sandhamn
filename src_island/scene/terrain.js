@@ -970,7 +970,8 @@ const WALL_MIN_H = 0.42, WALL_MAX_H = 2.6, WALL_MIN_RUN = 2.4;
 function dSeg(x, z, x0, z0, x1, z1) {
   const dx = x1 - x0, dz = z1 - z0, L2 = dx * dx + dz * dz;
   const t = L2 ? Math.max(0, Math.min(1, ((x - x0) * dx + (z - z0) * dz) / L2)) : 0;
-  return Math.hypot(x - (x0 + dx * t), z - (z0 + dz * t));
+  const ox = x - (x0 + dx * t), oz = z - (z0 + dz * t);
+  return Math.sqrt(ox * ox + oz * oz);                     // SPEED: hypot is slow
 }
 
 // dSeg plus the unit direction from the nearest outline point to (x, z):
@@ -979,7 +980,7 @@ function dSegE(x, z, x0, z0, x1, z1) {
   const dx = x1 - x0, dz = z1 - z0, L2 = dx * dx + dz * dz;
   const t = L2 ? Math.max(0, Math.min(1, ((x - x0) * dx + (z - z0) * dz) / L2)) : 0;
   let ox = x - (x0 + dx * t), oz = z - (z0 + dz * t);
-  const L = Math.hypot(ox, oz);
+  const L = Math.sqrt(ox * ox + oz * oz);
   if (L > 1e-6) { ox /= L; oz /= L; }
   else { const N = Math.hypot(dx, dz) || 1; ox = dz / N; oz = -dx / N; }
   return [L, ox, oz];
@@ -1102,7 +1103,7 @@ async function makePads(hi, seaPush, watIn) {
       const hp = baseAt((g[0] + g[2]) / 2, (g[1] + g[3]) / 2);
       extra = Math.max(extra, Math.min(30, Math.abs(sy / n - hp) / PAD_WALK - PAD_FALL));
     }
-    const pad = { cx, cz, fp, r: r + PAD_FLAT + PAD_FALL + extra + 1, extra, segs, h0: sy / n, gx: gx * f, gz: gz * f };
+    const pad = { cx, cz, fp, r: r + PAD_FLAT + PAD_FALL + extra + 1, extra, x0, x1, z0, z1, segSet: new Set(segs), h0: sy / n, gx: gx * f, gz: gz * f };
     list.push(pad);
     for (let ix = Math.floor((pad.cx - pad.r) / PAD_CELL); ix <= Math.floor((pad.cx + pad.r) / PAD_CELL); ix++) {
       for (let iz = Math.floor((pad.cz - pad.r) / PAD_CELL); iz <= Math.floor((pad.cz + pad.r) / PAD_CELL); iz++) {
@@ -1114,8 +1115,16 @@ async function makePads(hi, seaPush, watIn) {
     }
   }
 
+  // SPEED (16 Dec): only the segments filed in this point's 16 m cell can be
+  // within g[4] + 3 m (they are filed with g[4] + 5 m margin) — same answer as
+  // walking all of the pad's segments. `pcell` is filled just below.
   const nearPath = (pd, x, z) => {
-    for (const g of pd.segs) if (dSeg(x, z, g[0], g[1], g[2], g[3]) < g[4] + 3) return true;
+    const arr = pcell.get(Math.floor(x / 16) * 100000 + Math.floor(z / 16));
+    if (!arr) return false;
+    for (const si of arr) {
+      const g = rsegs[si];
+      if (pd.segSet.has(g) && dSeg(x, z, g[0], g[1], g[2], g[3]) < g[4] + 3) return true;
+    }
     return false;
   };
   // path-corridor lookup in 16 m cells over the mapped roads: a pad may
@@ -1175,10 +1184,16 @@ async function makePads(hi, seaPush, watIn) {
     let d = 0, nx = 0, nz = 0;
     if (!inside) {
       d = 1e9;
+      let best = 1e18, bi = 0, bj = 0;                       // SPEED: compare squares, one dSegE
       for (let i = 0, j = pd.fp.length - 1; i < pd.fp.length; j = i++) {
-        const e = dSegE(x, z, pd.fp[j][0], pd.fp[j][1], pd.fp[i][0], pd.fp[i][1]);
-        if (e[0] < d) { d = e[0]; nx = e[1]; nz = e[2]; }
+        const ax = pd.fp[j][0], az = pd.fp[j][1], dx = pd.fp[i][0] - ax, dz = pd.fp[i][1] - az;
+        const L2 = dx * dx + dz * dz;
+        let t = L2 ? ((x - ax) * dx + (z - az) * dz) / L2 : 0;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const ox = x - (ax + dx * t), oz = z - (az + dz * t), q = ox * ox + oz * oz;
+        if (q < best) { best = q; bi = i; bj = j; }
       }
+      [d, nx, nz] = dSegE(x, z, pd.fp[bj][0], pd.fp[bj][1], pd.fp[bi][0], pd.fp[bi][1]);
     }
     const level = pd.h0 + pd.gx * (x - pd.cx) + pd.gz * (z - pd.cz);
     // a flat site gives cut 0: the pad only ever holds up ground that really
@@ -1195,11 +1210,24 @@ async function makePads(hi, seaPush, watIn) {
     return t <= 0 ? 1 : t >= 1 ? 0 : 1 - t * t * (3 - 2 * t);
   }
 
+  // true when the outline's bounding box (so the outline too) is `reach` or more away
+  function boxFar(pd, x, z, reach) {
+    const dx = x < pd.x0 ? pd.x0 - x : x > pd.x1 ? x - pd.x1 : 0;
+    const dz = z < pd.z0 ? pd.z0 - z : z > pd.z1 ? z - pd.z1 : 0;
+    return dx * dx + dz * dz >= reach * reach;
+  }
+
   function padBlend(x, z) {
     const bk = grid.get(Math.floor(x / PAD_CELL) * 100000 + Math.floor(z / PAD_CELL));
     if (!bk) return null;
+    const wdist = waterDist(x, z);                            // the shore keeps its DEM
+    if (wdist <= 2) return null;
     let W = 0, S = 0, Ww = 0;
     for (const pd of bk) {
+      // SPEED: the outline lies inside pd.r - PAD_FLAT - PAD_FALL - extra - 1 of
+      // the centre, so beyond pd.r this pad's weight and wall are exactly zero
+      if ((x - pd.cx) * (x - pd.cx) + (z - pd.cz) * (z - pd.cz) > pd.r * pd.r) continue;
+      if (boxFar(pd, x, z, PAD_FLAT + PAD_FALL + pd.extra)) continue;   // same, by the outline's box
       const e = padEdge(pd, x, z);
       const wl = padWall(pd, x, z, e);
       // the flat apron, then either a wall in WALL_RUN metres or the ramp
@@ -1207,8 +1235,6 @@ async function makePads(hi, seaPush, watIn) {
       const t = (e.d - PAD_FLAT) / span;
       if (t >= 1) continue;
       let w = t <= 0 ? 1 : 1 - t * t * (3 - 2 * t);
-      const wdist = waterDist(x, z);                          // the shore keeps its DEM
-      if (wdist <= 2) continue;
       if (wdist < 5) { const u = (wdist - 2) / 3; w *= u * u * (3 - 2 * u); }
       S += w * e.level; W += w; Ww += w * wl;
     }
@@ -1257,6 +1283,7 @@ async function makePads(hi, seaPush, watIn) {
       let v = 0;
       if (bk) {
         for (const pd of bk) {
+          if (boxFar(pd, cx, cz, PAD_FLAT + WALL_RUN)) continue;          // no wall beyond this
           const w = padWall(pd, cx, cz, padEdge(pd, cx, cz));
           if (w > v) v = w;
         }
@@ -1437,6 +1464,7 @@ export async function createTerrain({ quality = 'high', seaCover = undefined } =
         return m;
       });
       chunks.push({ x0, x1: x0 + CHUNK, z0, z1: z0 + CHUNK, meshes, lvl: 1 });
+      await globalThis.__yield?.();                       // let the loading screen update
     }
   }
 
