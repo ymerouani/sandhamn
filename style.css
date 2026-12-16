@@ -168,7 +168,9 @@ text { fill: var(--ink-soft); font-size: 13px; }
 
 
 /* corner buttons */
-#aiopen { position: fixed; left: 14px; bottom: 64px; z-index: 12; }
+/* "about this map": deliberately quiet; the AI note is inside the panel */
+#aiopen { position: fixed; left: 14px; bottom: 46px; z-index: 12; font-size: 12.5px; padding: 3px 10px; border-radius: 8px; box-shadow: none; opacity: .72; }
+#aiopen:hover, #aiopen:focus-visible { opacity: 1; }
 .corner {
   border: 0; border-radius: 11px; padding: 8px 14px; cursor: pointer;
   background: var(--paper); box-shadow: var(--shadow); font-size: 14px; color: var(--ink);

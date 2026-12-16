@@ -67,39 +67,54 @@ window.__dl = (() => {
 </script>
 </head>
 <body>
-<!-- loading screen: picture, progress bar, step and time left. The bar moves by
-     a transform transition, so it keeps going while the build holds the main
-     thread. grey.js calls __boot.phase(n) after each step, ui.js __boot.done(). -->
+<!-- loading screen: a sharp aerial picture that slowly zooms in, the name,
+     a thin progress line, the step and the time left. Zoom and progress are
+     transforms, so they keep moving while the build holds the main thread.
+     grey.js calls __boot.phase(n) after each step, ui.js calls __boot.done(). -->
+<link rel="preload" as="image" href="./assets/boot.webp">
 <style>
-#boot{position:fixed;inset:0;z-index:1000;background:#1f4a50 url("./assets/boot.jpg") center/cover;display:flex;align-items:flex-end;justify-content:center}
-#boot>div{margin-bottom:10vh;width:min(440px,88vw);box-sizing:border-box;background:rgba(250,248,242,.96);color:#1c2b33;border-radius:16px;padding:22px 26px;font:400 15px/1.45 system-ui,sans-serif;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.25)}
-#boot b{display:block;font-size:22px}
-#boot-bar-box{height:14px;margin:16px 0 8px;border-radius:7px;background:#d8d2c2;overflow:hidden}
-#boot-bar{height:100%;background:#1f6f78;transform-origin:0 50%;transform:scaleX(0);will-change:transform}
-#boot-time{font-size:19px;font-weight:600;margin:10px 0 0}
-#boot p{margin:12px 0 0}
+#boot{position:fixed;inset:0;z-index:1000;overflow:hidden;background:#12343a;color:#fff;font:400 15px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased;transition:opacity .8s ease}
+#boot.gone{opacity:0;pointer-events:none}
+#boot-pic{position:absolute;inset:0;background:url("./assets/boot.webp") 50% 50%/cover;opacity:0;transform-origin:46% 46%;transition:opacity .9s ease}
+#boot-pic.on{opacity:1;animation:boot-zoom 36s cubic-bezier(.25,.4,.45,1) forwards}
+@keyframes boot-zoom{from{transform:scale(1)}to{transform:scale(1.2)}}
+#boot-shade{position:absolute;inset:0;background:linear-gradient(to top,rgba(6,22,26,.92) 0,rgba(6,22,26,.66) 22%,rgba(6,22,26,0) 52%),linear-gradient(to right,rgba(6,22,26,.45),rgba(6,22,26,0) 55%)}
+#boot-text{position:absolute;left:clamp(24px,6vw,110px);right:24px;bottom:clamp(28px,8vh,100px);max-width:520px;text-shadow:0 1px 12px rgba(0,0,0,.45)}
+#boot-over{font-size:12px;font-weight:600;letter-spacing:.32em;text-transform:uppercase;opacity:.82}
+#boot h1{margin:2px 0 18px;font:400 clamp(52px,8vw,104px)/1 "Sitka Display","Iowan Old Style","Palatino Linotype",Georgia,serif;letter-spacing:.005em}
+#boot-line{height:3px;border-radius:2px;background:rgba(255,255,255,.24);overflow:hidden}
+#boot-bar{height:100%;background:#fff;transform-origin:0 50%;transform:scaleX(0);will-change:transform}
+#boot-row{display:flex;justify-content:space-between;gap:16px;margin-top:12px;font-size:15px}
+#boot-time{white-space:nowrap;font-variant-numeric:tabular-nums;opacity:.82}
+#boot p{margin:22px 0 0;font-size:14px;opacity:.74}
 </style>
-<div id="boot" role="status"><div>
-  <b>Sandhamn byggs upp</b>
-  <div id="boot-bar-box"><div id="boot-bar"></div></div>
-  <div id="boot-step">Steg 1 av 4: filerna hämtas och marken formas</div>
-  <div id="boot-time">ungefär 20 sekunder kvar</div>
-  <p>Låt fliken vara öppen. När ön syns: slå på ett lager och klicka på det som lyser.</p>
-</div></div>
+<div id="boot" role="status">
+  <div id="boot-pic"></div>
+  <div id="boot-shade"></div>
+  <div id="boot-text">
+    <div id="boot-over">Stockholms skärgård</div>
+    <h1>Sandhamn</h1>
+    <div id="boot-line"><div id="boot-bar"></div></div>
+    <div id="boot-row"><span id="boot-step">Marken formas</span><span id="boot-time">cirka 20 s kvar</span></div>
+    <p>Slå på ett lager och klicka på det som lyser. Håll fliken öppen medan ön byggs.</p>
+  </div>
+</div>
 <script>
 // a pause that lets the screen repaint and is not slowed in a hidden tab
 window.__yield = () => new Promise((res) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); res(); }; c.port2.postMessage(0); });
 window.__boot = (() => {
   // [step text, share of the whole time that has passed when the step ends]
-  const STEPS = [['filerna hämtas och marken formas', 0.36], ['husen och hamnen byggs', 0.84], ['träden och öns utkant', 0.95], ['ön ritas upp', 1]];
+  const STEPS = [['Marken formas', 0.36], ['Husen och hamnen byggs', 0.84], ['Träden planteras', 0.95], ['Strax framme', 1]];
   const $ = (id) => document.getElementById(id), t0 = performance.now();
+  // the picture fades in once it has arrived (never a half-painted one)
+  const img = new Image(); img.onload = img.onerror = () => $('boot-pic')?.classList.add('on'); img.src = './assets/boot.webp';
   let saved = 0; try { saved = +localStorage.getItem('bootSeconds') || 0; } catch { /* private mode */ }
   let total = saved || 20, i = 0;
   const passed = () => (performance.now() - t0) / 1000;
   function move() {
     const bar = $('boot-bar'); if (!bar) return;
     const end = STEPS[i][1];
-    $('boot-step').textContent = `Steg ${i + 1} av ${STEPS.length}: ${STEPS[i][0]}`;
+    $('boot-step').textContent = STEPS[i][0];
     bar.getBoundingClientRect();
     bar.style.transition = `transform ${Math.max(0.6, total * end - passed())}s linear`;
     bar.style.transform = `scaleX(${end * 0.98})`;
@@ -107,13 +122,18 @@ window.__boot = (() => {
   function tell() {
     const el = $('boot-time'); if (!el) return;
     const left = Math.round(total - passed());
-    el.textContent = left > 1 ? `ungefär ${left} sekunder kvar` : 'strax klart …';
+    el.textContent = left > 1 ? `cirka ${left} s kvar` : 'strax klart';
   }
   move(); tell();
   const iv = setInterval(tell, 500);
   return {
     phase(n) { if (n <= i) return; total = (total + passed() / STEPS[n - 1][1]) / 2; i = n; move(); tell(); },
-    done() { clearInterval(iv); try { localStorage.setItem('bootSeconds', Math.round(passed())); } catch { /* */ } $('boot')?.remove(); },
+    done() {
+      clearInterval(iv); try { localStorage.setItem('bootSeconds', Math.round(passed())); } catch { /* */ }
+      const el = $('boot'); if (!el) return;
+      $('boot-bar').style.transition = 'transform .25s ease'; $('boot-bar').style.transform = 'scaleX(1)'; $('boot-time').textContent = '';
+      el.classList.add('gone'); setTimeout(() => el.remove(), 900);
+    },
   };
 })();
 </script>
