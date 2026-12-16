@@ -60,13 +60,13 @@ const badge = (c) => {
 // one quiet line per source document; its quoted words open in place
 const srcHTML = (s, origs = []) => {
   const pg = s.page != null && s.page !== '' ? `, ${t('pageShort')} ${esc(s.page)}` : '';
-  const what = `${esc(s.publisher)}, ${esc(s.title)} (${esc(s.year)})${pg}`;
+  const what = `${esc(s.publisher)}, ${esc(s.title)}${s.year ? ` (${esc(s.year)})` : ''}${pg}`;   // no empty brackets when a source has no year
   const link = s.url
     ? `<a data-source href="${esc(s.jump || s.url)}" target="_blank" rel="noopener">${what}</a>`   // jump: opens at the quoted words
     : `<span data-source>${what}</span> — ${t('notPublic')}`;
   const quo = origs.length ? ` <button class="quo" data-act="original" aria-expanded="false">${t('originalBtn')}</button>
     <div class="orig" hidden>${origs.map((o) => `<span class="words">“${esc(o.original)}”</span>`).join('')}<span class="chk">${t('checked')} ${esc(origs[0].checked)}</span></div>` : '';
-  return `<div class="src"><span class="sl">${t('sourceLead')}</span>${link}${s.kind ? ` <span class="kind">· ${esc(s.kind)}</span>` : ''}${quo}</div>`;
+  return `<div class="src"><span class="sl">${t('sourceLead')}</span>${link}${s.kind && s.url ? ` <span class="kind">· ${esc(s.kind)}</span>` : ''}${quo}</div>`;   // a source without link already says "not public"
 };
 
 function chartHTML(item, mark) {
@@ -452,7 +452,7 @@ function openSources() {
   }
   const rows = [...byPub.values()].sort((a, b) => a.s.publisher.localeCompare(b.s.publisher)).map((e) => `
     <div class="srcline"><span class="pu">${esc(e.s.publisher)}</span>:
-      <a href="${esc(e.s.url || '#')}" ${e.s.url ? 'target="_blank" rel="noopener"' : ''}>${esc(e.s.title)} (${esc(e.s.year)})</a>
+      <a href="${esc(e.s.url || '#')}" ${e.s.url ? 'target="_blank" rel="noopener"' : ''}>${esc(e.s.title)}${e.s.year ? ` (${esc(e.s.year)})` : ''}</a>
       <div class="us">${[...e.layers].map(esc).join(', ')}</div></div>`).join('');
   dlg('sourcesdlg', `
     <button class="mini x" data-act="close">${t('closeBtn')}</button>
