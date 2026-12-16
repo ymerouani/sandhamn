@@ -60,7 +60,7 @@ const srcHTML = (s) => {
   const pg = s.page != null && s.page !== '' ? `, ${t('pageShort')} ${esc(s.page)}` : '';
   const what = `${esc(s.publisher)}, ${esc(s.title)} (${esc(s.year)})${pg}`;
   const link = s.url
-    ? `<a data-source href="${esc(s.url)}" target="_blank" rel="noopener">${what}</a>`
+    ? `<a data-source href="${esc(s.jump || s.url)}" target="_blank" rel="noopener">${what}</a>`   // jump: opens at the quoted words
     : `<span data-source>${what}</span> — ${t('notPublic')}`;
   return `<div class="src">${t('sourceLead')}${link}${s.kind ? ` <span class="kind">· ${esc(s.kind)}</span>` : ''}</div>`;
 };
@@ -127,7 +127,7 @@ function factHTML(item) {
   return `<div class="ft"><b>${esc(item.title)}</b>${badge(item.certainty)}</div>
   <p class="tx">${esc(item.text)}</p>
   ${chartHTML(item)}
-  ${docs.map((d) => srcHTML({ ...d.s, page: d.pages.length ? d.pages.join(', ') : d.s.page }) + d.origs.map((s) => origHTML(s)).join('')).join('')}`;
+  ${docs.map((d) => srcHTML({ ...d.s, page: d.pages.length ? d.pages.join(', ') : d.s.page, jump: d.s.jump || d.origs.find((x) => x.jump)?.jump }) + d.origs.map((s) => origHTML(s)).join('')).join('')}`;
 }
 
 /* ------------------------------------------------------------------- DOM -- */
